@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Agent Annual story regression</title>
+<output>Running</output>
+<script type="module">
+  import { render } from '../web/story.mjs';
+
+  const report = {
+    year: 2026,
+    sources: [{ name: 'Claude Code', first: '2026-11-30', last: '2026-11-30', days: 1 }],
+    judgment: {
+      score: 100,
+      verdict: 'The robots saved you a seat up front.',
+    },
+  };
+
+  try {
+    for (const width of [1280, 390, 320]) {
+      const frame = document.createElement('iframe');
+      frame.title = width + ' pixel fixture';
+      frame.width = width;
+      frame.height = 850;
+      const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+      frame.srcdoc = '<!doctype html><link rel="stylesheet" href="../web/story.css"><div id="app"></div>';
+      document.body.append(frame);
+      await loaded;
+      const root = frame.contentDocument.querySelector('#app');
+      render(root, report);
+
+      if (root.querySelector('h1').textContent !== 'One tool.\nYour workbench.') {
+        throw new Error('The one-day source needs a headline that fits its coverage.');
+      }
+
+      root.querySelectorAll('.aa-chapter')[2].click();
+      const copyTop = root.querySelector('.aa-hero-copy').getBoundingClientRect().top;
+      const artBottom = Math.max(...Array.from(root.querySelectorAll('.aa-block'),
+        block => block.getBoundingClientRect().bottom));
+      if (copyTop < artBottom) {
+        throw new Error('Hero art enters the verdict copy at ' + width + ' pixels.');
+      }
+      if (frame.contentDocument.documentElement.scrollWidth > frame.contentWindow.innerWidth) {
+        throw new Error('The verdict causes horizontal overflow at ' + width + ' pixels.');
+      }
+    }
+    document.querySelector('output').textContent = 'PASS: sparse headline and long verdict at 1280px, 390px and 320px';
+  } catch (error) {
+    document.querySelector('output').textContent = 'FAIL: ' + error.message;
+  }
+</script>
+</html>

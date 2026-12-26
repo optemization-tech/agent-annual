@@ -1,0 +1,38 @@
+{
+  "name": "agent-annual",
+  "version": "0.1.0",
+  "description": "A private, local year recap for coding agents",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "agent-annual": "bin/agent-annual.mjs"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test",
+    "prepack": "npm run build",
+    "pretest": "npm run build"
+  },
+  "files": [
+    "bin/",
+    "dist/index.html",
+    "dist/entry.mjs",
+    "dist/entry.mjs.LEGAL.txt",
+    "dist/THIRD-PARTY-LICENSES.txt",
+    "skill/",
+    "src/import/",
+    "src/score/",
+    "LICENSE",
+    "learning/topics.mjs"
+  ],
+  "dependencies": {
+    "fzstd": "^0.1.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "html2canvas": "^1.4.1"
+  }
+}
