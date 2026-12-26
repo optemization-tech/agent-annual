@@ -3,24 +3,57 @@
 A private year recap for Claude Code, Codex, and Cursor. Read your history on
 your device and save any chapter as a PNG or desktop wallpaper.
 
-## Run locally
+## Quick start
 
-Use Node.js 18 or later on macOS or Linux. From a checkout, run:
+[Open Agent Annual in your browser](https://agent-annual.vercel.app/).
+Choose **Add folder** to read your local history, or **Try a sample** to see a
+fictional recap. The reader works offline after the page loads.
+
+### Run from your terminal
+
+Use Node.js 18 or later on macOS or Linux. No account or sign-in is required.
+The first run downloads the package and its dependencies.
+
+**Make your own recap**
+
+```sh
+npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz -- agent-annual --year 2026 --no-open
+```
+
+The command asks before reading your local history. When the recap is ready,
+open the loopback URL printed in your terminal. Press Ctrl+C to close it.
+
+**Try a fictional demo**
+
+```sh
+npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz -- agent-annual --demo --year 2026 --no-open
+```
+
+The demo uses sample data. Both commands use the
+[Agent Annual v0.1.0 release](https://github.com/optemization-tech/agent-annual/releases/tag/v0.1.0).
+The `npx --yes` flag accepts the package download. Agent Annual asks separately
+before reading history.
+
+Use `--year` to select an edition. Repeat `--root /absolute/path/.codex` to limit
+the scan. The reader uses history available on this device. Short or missing
+history can limit the recap.
+
+For an agent workflow, copy the [local skill](skill/agent-annual/SKILL.md)
+into the skills directory for your agent. The skill needs an installed
+`agent-annual` command on your PATH. The quick-start commands run it for a
+single invocation. To install it for the skill, run:
+
+```sh
+npm install --global https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz
+```
+
+## Build from source
 
 ```sh
 npm ci
 npm run build
 node bin/agent-annual.mjs --demo
 ```
-
-Run without `--demo` to read the three agent folders in your home directory.
-Use `--year 2026` to select an edition or repeat `--root /absolute/path/.codex`
-to limit the scan. The command asks before reading history. Use `--no-open`
-to print the local URL and open it yourself. Press Ctrl+C to close the reader.
-
-For an agent workflow, copy the [local skill](skill/agent-annual/SKILL.md)
-into your agent's skills directory. The skill runs the installed
-`agent-annual` command.
 
 ## Browser reader
 
