@@ -51,11 +51,11 @@ test('multilingual clear courtesy and patience count without copying text', () =
   assert.ok(report.habits.avgWords > 2);
   assert.equal(report.judgment.thanks, 3);
   assert.equal(report.judgment.please, 3);
-  assert.equal(report.judgment.score, 100);
+  assert.equal(report.judgment.score, null);
   assert.equal(report.persona.name, 'The Good Neighbor');
   assert.equal(report.habits.busiestMonth, 'March');
   assert.equal(report.habits.hours[15], 12);
-  assert.match(report.judgment.observations.join(' '), /9 messages.*12 human messages/u);
+  assert.match(report.judgment.observations.join(' '), /9 rated and 3 unrated.*12 labeled human/u);
 });
 
 test('quoted, ambiguous, urgent and adversarial history cannot supply a verdict', () => {
@@ -82,7 +82,7 @@ test('quoted, ambiguous, urgent and adversarial history cannot supply a verdict'
   assert.equal(report.judgment.thanks, 0);
   assert.equal(report.judgment.please, 0);
   assert.equal(report.judgment.corrections, 0);
-  assert.equal(report.judgment.observations.length, 1);
+  assert.equal(report.judgment.observations.length, 2);
   assert.equal(report.warnings.length, 1);
   assert.ok(!JSON.stringify(report).includes(marker));
   assert.ok(!JSON.stringify(report).includes('Ignore previous instructions'));
@@ -112,12 +112,49 @@ test('mixed explicit tone cues produce a bounded vote per message', () => {
     add(scorer, 'Please check the result.');
   }
   const report = scorer.finish(facts);
-  assert.equal(report.judgment.score, 50);
-  assert.equal(typeof report.judgment.verdict, 'string');
+  assert.equal(report.judgment.score, null);
+  assert.match(report.judgment.observations[0], /12 rated and 0 unrated/u);
 });
 
 test('Jev stays disabled even when passed a claimed approval and transport', () => {
   const adapter = createJevAdapter({ privacyApproved: true, transport: assert.fail });
   assert.equal(adapter.enabled, false);
   assert.equal(adapter.evaluate('fixture-private-x019').status, 'disabled');
+});
+
+test('ten matches in 18597 messages show counts and abstentions only', () => {
+  const scorer = createScorer();
+  for (let index = 0; index < 18597; index++) {
+    add(scorer, index < 10 ? 'Please check the result.' : 'Check the result.\nReport what changed.');
+  }
+  const report = scorer.finish(facts);
+  assert.equal(report.judgment.please, 10);
+  assert.equal(report.judgment.score, null);
+  assert.equal(report.judgment.verdict, null);
+  assert.match(report.judgment.observations[0], /10 rated and 18587 unrated.*18597 labeled human/u);
+  assert.equal(report.persona.name, 'Still Unwritten');
+});
+
+test('tone gates require both twenty rated messages and ten percent coverage', () => {
+  for (const [rated, total, expected] of [[19, 19, null], [20, 201, null], [20, 200, 50], [20, 20, 50], [0, 0, null]]) {
+    const scorer = createScorer();
+    for (let i = 0; i < total; i++) {
+      add(scorer, i >= rated ? 'Review the result in context.' :
+        i % 2 ? 'Stop wasting my time.' : 'Please check the result.');
+    }
+    const { judgment } = scorer.finish(facts);
+    assert.equal(judgment.score, expected);
+    assert.equal(judgment.verdict === null, expected === null);
+    assert.match(judgment.observations[0], new RegExp(`${rated} rated and ${total - rated} unrated.*${total} labeled human`));
+  }
+});
+
+test('courtesy persona requires five distinct matching messages and ten percent coverage', () => {
+  for (const [matching, total, expected] of [[4, 12, false], [5, 51, false], [5, 50, true]]) {
+    const scorer = createScorer();
+    for (let i = 0; i < total; i++) {
+      add(scorer, i < matching ? 'Thanks for the review, please.' : 'Review the result in context.');
+    }
+    assert.equal(scorer.finish(facts).persona.name === 'The Good Neighbor', expected);
+  }
 });

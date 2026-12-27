@@ -6,6 +6,9 @@ async function capture(screen) {
     logging: false,
     allowTaint: false,
     useCORS: false,
+    onclone: (document, screenClone) => {
+      screenClone.classList.add('aa-export');
+    },
     scale: Math.min(2, 3200 / Math.max(screen.offsetWidth, screen.offsetHeight)),
   });
 }

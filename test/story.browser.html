@@ -34,13 +34,25 @@
 
       root.querySelectorAll('.aa-chapter')[2].click();
       const copyTop = root.querySelector('.aa-hero-copy').getBoundingClientRect().top;
-      const artBottom = Math.max(...Array.from(root.querySelectorAll('.aa-block'),
-        block => block.getBoundingClientRect().bottom));
+      const object = root.querySelector('.aa-object');
+      await object.decode();
+      const artBottom = root.querySelector('.aa-art').getBoundingClientRect().bottom;
       if (copyTop < artBottom) {
         throw new Error('Hero art enters the verdict copy at ' + width + ' pixels.');
       }
       if (frame.contentDocument.documentElement.scrollWidth > frame.contentWindow.innerWidth) {
         throw new Error('The verdict causes horizontal overflow at ' + width + ' pixels.');
+      }
+      render(root, {
+        ...report,
+        judgment: {
+          score: null, thanks: 4, please: 2, corrections: 1,
+          observations: ['The report found 6 clear tone cues.'],
+        },
+      });
+      root.querySelectorAll('.aa-chapter')[2].click();
+      for (const text of ['No verdict yet.', 'Unrated', '6 clear tone cues']) {
+        if (!root.textContent.includes(text)) throw new Error('Missing unrated evidence: ' + text);
       }
     }
     document.querySelector('output').textContent = 'PASS: sparse headline and long verdict at 1280px, 390px and 320px';

@@ -1,7 +1,12 @@
 import { cueNames, findEvidence, wordCount } from './evidence.mjs';
 
 const MIN_MESSAGES = 12;
-const MIN_TONE_MESSAGES = 5;
+// Product display gates, not statistical confidence estimates.
+const MIN_TONE_MESSAGES = 20;
+const MIN_PERSONA_MESSAGES = 5;
+const MIN_CUE_PERCENT = 10;
+const meetsCoverage = (count, total, minimum, percent) =>
+  count >= minimum && count * 100 >= total * percent;
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -15,18 +20,20 @@ const verdicts = [
 ];
 
 function pickPersona(stats) {
-  const { messages, average, short, evidence, hours, dated } = stats;
-  const { please, thanks, gated, free, precise, advise, execute } = evidence;
+  const { messages, courtesy, short, long, evidence, hours } = stats;
+  const { gated, free, precise, advise, execute } = evidence;
   const overnight = hours.slice(0, 6).reduce((sum, hour) => sum + hour, 0);
+  const cue = (count) => meetsCoverage(count, messages, MIN_PERSONA_MESSAGES, MIN_CUE_PERCENT);
+  const pattern = (count) => meetsCoverage(count, messages, MIN_PERSONA_MESSAGES, 60);
   const candidates = [
-    [please + thanks >= 5, 'The Good Neighbor', 'Please and thanks turned up often in your requests.'],
-    [gated >= 4 && gated > free, 'The Checkpoint Keeper', 'You often asked for a pause before the next step.'],
-    [free >= 4 && free > gated, 'The Delegator', 'You often gave the agent room to choose the next step.'],
-    [precise >= 4, 'The Spec Writer', 'You often gave the agent a specific limit to work within.'],
-    [advise >= 5 && advise > execute * 2, 'The Explorer', 'Requests for explanations and suggestions were a recurring move.'],
-    [dated >= MIN_MESSAGES && overnight >= dated * 0.6, 'The Night Owl', 'Most of your dated messages arrived before 6 a.m. UTC.'],
-    [average >= 60, 'The Context Builder', 'Your messages averaged at least 60 words.'],
-    [short >= messages * 0.6, 'The Minimalist', 'Most of your messages ran to just a few words.'],
+    [cue(courtesy), 'The Good Neighbor', 'Please and thanks turned up often in your requests.'],
+    [cue(gated) && gated > free, 'The Checkpoint Keeper', 'You often asked for a pause before the next step.'],
+    [cue(free) && free > gated, 'The Delegator', 'You often gave the agent room to choose the next step.'],
+    [cue(precise), 'The Spec Writer', 'You often gave the agent a specific limit to work within.'],
+    [cue(advise) && advise > execute * 2, 'The Explorer', 'Requests for explanations and suggestions were a recurring move.'],
+    [pattern(overnight), 'The Night Owl', 'Most of your messages had timestamps before 6 a.m. UTC.'],
+    [pattern(long), 'The Context Builder', 'Most of your messages contained at least 60 words.'],
+    [pattern(short), 'The Minimalist', 'Most of your messages ran to just a few words.'],
   ];
   if (messages >= MIN_MESSAGES) {
     const match = candidates.find(([eligible]) => eligible);
@@ -43,6 +50,8 @@ export function createScorer() {
   let dated = 0;
   let words = 0;
   let short = 0;
+  let long = 0;
+  let courtesy = 0;
   let warm = 0;
   let sharp = 0;
 
@@ -51,6 +60,7 @@ export function createScorer() {
     messages++;
     const count = wordCount(text);
     short += Number(count <= 3);
+    long += Number(count >= 60);
     words += count;
     if (typeof at === 'string' || typeof at === 'number') {
       const date = new Date(at);
@@ -63,6 +73,7 @@ export function createScorer() {
 
     const cues = findEvidence(text);
     for (const cue of cues) evidence[cue]++;
+    if (cues.includes('please') || cues.includes('thanks')) courtesy++;
     const supportive = cues.some((cue) => ['thanks', 'please', 'patient'].includes(cue));
     const impatient = cues.includes('impatient');
     if (supportive && !impatient) warm++;
@@ -79,20 +90,21 @@ export function createScorer() {
     const toneMessages = warm + sharp;
     // Start at 50. Up to 50 points in either direction come from the balance
     // of explicit tone cues. Each message can contribute at most one vote.
-    const score = messages >= MIN_MESSAGES && toneMessages >= MIN_TONE_MESSAGES
+    const score = messages >= MIN_MESSAGES && meetsCoverage(toneMessages, messages, MIN_TONE_MESSAGES, MIN_CUE_PERCENT)
       ? Math.round(50 + 50 * (warm - sharp) / toneMessages)
       : null;
     const verdict = score === null ? null : verdicts[Math.min(4, Math.floor(score / 20))];
 
     const habits = { messages, avgWords, busiestMonth, hours: [...hours], observations: [] };
-    if (messages) habits.observations.push(`Average length across ${messages} human messages was ${avgWords} words.`);
-    if (dated) habits.observations.push(`The hourly chart uses ${dated} dated human messages and UTC.`);
+    if (messages) habits.observations.push(`Average length across ${messages} messages labeled human was ${avgWords} words.`);
+    if (dated) habits.observations.push(`The hourly chart uses ${dated} dated messages labeled human and UTC.`);
 
     const { thanks, please, corrections } = evidence;
     const observations = [
+      `${toneMessages} rated and ${messages - toneMessages} unrated messages out of ${messages} labeled human.`,
       score === null
-        ? 'There were too few clear tone cues for a verdict.'
-        : `The local verdict uses ${toneMessages} messages with clear tone cues out of ${messages} human messages.`,
+        ? 'A cue score requires at least 20 rated messages and 10% coverage.'
+        : 'The cue score reflects only messages with a clear tone cue.',
     ];
     const observationsByCue = [
       [corrections, 'Correction cues'],
@@ -123,7 +135,7 @@ export function createScorer() {
       warnings: warnings.map(() => 'Some source data could not be read or verified.'),
       habits,
       judgment: { score, verdict, thanks, please, corrections, observations },
-      persona: pickPersona({ messages, average: avgWords, short, evidence, hours, dated }),
+      persona: pickPersona({ messages, courtesy, short, long, evidence, hours }),
     };
   }
 

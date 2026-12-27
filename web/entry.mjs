@@ -1,3 +1,4 @@
+import { demoForYear } from './demo-data.mjs';
 import { collect, cursorMissingDates } from '../src/import/index.mjs';
 import { createScorer } from '../src/score/index.mjs';
 import { classify } from '../src/import/paths.mjs';
@@ -21,31 +22,6 @@ export async function* browserFiles(files) {
     const path = file.webkitRelativePath;
     if (path && classify(path)) yield { path, stream: () => file.stream() };
   }
-}
-
-async function* sample(year) {
-  const encoder = new TextEncoder();
-  const examples = [
-    'Could you please outline three ways to organize this workshop?',
-    'Thanks for the plan. Please turn the first idea into a checklist.',
-    'Start with a draft and wait for my approval before changing the schedule.',
-    'Take your time. Please review the order of the activities.',
-    'Thanks. Please make the instructions more specific.',
-    'That did not work. Please move the break to the afternoon.',
-  ];
-  for (const [index, [path, role]] of [
-    ['.claude/history.jsonl', 'history'],
-    ['.cursor/projects/demo/agent-transcripts/fictional.jsonl', 'cursor'],
-  ].entries()) {
-    const records = examples.map((text, i) => {
-      const at = new Date(Date.UTC(year, i * 2, 3, 12 + index)).toISOString();
-      return JSON.stringify(role === 'history'
-        ? { display: text, timestamp: at, sessionId: `sample-${i}` }
-        : { role: 'user', content: text, timestamp: at, sessionId: `fictional-${i}` });
-    });
-    yield { path, stream: () => new Blob([encoder.encode(records.join('\n'))]).stream() };
-  }
-  yield { path: '.claude/skills/pdf/SKILL.md', stream: () => new Blob([]).stream() };
 }
 
 async function analyze(files, year) {
@@ -76,19 +52,6 @@ export function start() {
     const story = element('div');
     const footer = element('footer');
     footer.className = 'entry-footer';
-    const status = element('span');
-    status.setAttribute('role', 'status');
-    const wallpaper = button('Download wallpaper', async () => {
-      wallpaper.disabled = true;
-      try {
-        await downloadWallpaper(story.querySelector('.aa-screen'));
-      } catch {
-        status.textContent = 'Could not save the wallpaper.';
-      } finally {
-        wallpaper.disabled = false;
-      }
-    });
-    footer.append(wallpaper, status);
     const otherDiagnostics = diagnostics.filter(diagnostic => diagnostic !== cursorMissingDates);
     if (otherDiagnostics.length) {
       const details = element('details');
@@ -97,9 +60,10 @@ export function start() {
       details.append(element('summary', 'History coverage and import notes'), list);
       footer.append(details);
     }
-    if (isDemo) footer.prepend(element('span', 'Sample Annual'));
     const actions = {
       download: downloadImage,
+      wallpaper: downloadWallpaper,
+      sample: isDemo,
       restart: () => {
         inputs.length = 0;
         show();
@@ -108,7 +72,8 @@ export function start() {
     };
     if (globalThis.ClipboardItem && navigator.clipboard?.write) actions.copy = copyImage;
     actions.learn = () => openLearning(report);
-    root.replaceChildren(story, footer);
+    root.replaceChildren(story);
+    if (otherDiagnostics.length) root.append(footer);
     if (diagnostics.includes(cursorMissingDates)) {
       const note = element('p', cursorMissingDates);
       note.className = 'entry-coverage';
@@ -192,10 +157,10 @@ export function start() {
       load.disabled = !inputs.length;
     });
     if ('webkitdirectory' in picker) controls.append(button('Add folder', () => picker.click()), load);
-    controls.append(button('Try a sample', async () => {
+    controls.append(button('Try a sample', () => {
       if (!yearInput.reportValidity()) return;
       year = Number(yearInput.value);
-      finish((await analyze(sample(year), year)).report, true);
+      finish(demoForYear(year), true);
     }));
     panel.append(picker, controls, picked, notice,
       element('p', 'If your browser hides agent folders, use the local command from the Agent Annual skill.'));
@@ -206,7 +171,7 @@ export function start() {
   const local = document.querySelector('#local-annual');
   const initial = local ? JSON.parse(local.textContent) : null;
   if (initial?.demo) {
-    analyze(sample(initial.year), initial.year).then(({ report }) => finish(report, true));
+    finish(demoForYear(initial.year), true);
   } else {
     if (initial?.report) year = initial.report.year;
     show(initial);

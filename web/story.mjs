@@ -1,3 +1,5 @@
+import { storyArt } from './story-art.mjs';
+
 const sections = ['The Setup', 'The Habits', 'Judgment Day', 'The Crew', 'The Annual'];
 const setupLabels = {
   skills: 'Skills', agents: 'Subagents', connectors: 'Connectors',
@@ -36,21 +38,38 @@ function tile(label, className = '') {
   return card;
 }
 
-function metric(label, value) {
+function metric(label, value, missing) {
   const card = tile(label, 'aa-metric');
-  card.append(element('strong', 'aa-number', number(value)));
+  const placeholder = !Number.isFinite(value) && missing;
+  card.append(element('strong', placeholder ? 'aa-number aa-unrated' : 'aa-number', placeholder || number(value)));
   return card;
 }
 
-function art() {
-  const sculpture = element('div', 'aa-art');
-  sculpture.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 3; i++) {
-    const block = element('div', 'aa-block');
-    block.append(element('span', '', ['✳', '◈', '＋'][i]));
-    sculpture.append(block);
-  }
-  return sculpture;
+function art(index) {
+  const stage = element('div', 'aa-art');
+  stage.setAttribute('aria-hidden', 'true');
+  const object = element('img', 'aa-object');
+  object.src = storyArt[index];
+  object.alt = '';
+  object.draggable = false;
+  stage.append(object);
+  return stage;
+}
+
+function allowArtMotion(card) {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  card.addEventListener('pointermove', event => {
+    if (motion.matches || event.pointerType === 'touch') return;
+    const bounds = card.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+    const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+    card.style.setProperty('--art-x', `${x * 25}px`);
+    card.style.setProperty('--art-y', `${y * 16}px`);
+    card.style.setProperty('--art-turn', `${x * 10}deg`);
+  });
+  card.addEventListener('pointerleave', () => {
+    for (const name of ['--art-x', '--art-y', '--art-turn']) card.style.removeProperty(name);
+  });
 }
 
 function hero(label, headline, caption) {
@@ -59,7 +78,8 @@ function hero(label, headline, caption) {
   copy.append(element('p', 'aa-label', label), element('h1', '', headline));
   copy.firstElementChild.nextElementSibling.tabIndex = -1;
   if (caption) copy.append(element('p', 'aa-caption', caption));
-  card.append(art(), copy);
+  card.append(art(sections.indexOf(label)), copy);
+  allowArtMotion(card);
   return card;
 }
 
@@ -96,24 +116,32 @@ function setup(report) {
 }
 
 function rhythm(hours) {
-  const card = tile('Messages by hour', 'aa-wide');
+  const card = tile('Messages by hour · UTC', 'aa-rhythm');
   if (!hours?.some(value => value > 0)) {
     card.append(element('p', '', 'No hourly activity to plot.'));
     return card;
   }
   const peak = Math.max(...hours);
+  const peakHour = hours.indexOf(peak);
+  const hourText = (hour, count) => `${String(hour).padStart(2, '0')}:00 · ${number(count)} messages`;
+  const selected = element('p', 'aa-chart-readout', hourText(peakHour, peak));
   const chart = element('div', 'aa-chart');
   chart.setAttribute('role', 'img');
-  chart.setAttribute('aria-label', hours.map((value, hour) => `${hour}:00, ${value} messages`).join('; '));
+  chart.setAttribute('aria-label', hours.map((count, hour) => hourText(hour, count)).join('; '));
   hours.forEach((value, hour) => {
+    const column = element('span', 'aa-column');
     const bar = element('span', 'aa-bar');
     bar.style.setProperty('--height', `${100 * value / peak}%`);
-    bar.title = `${String(hour).padStart(2, '0')}:00 · ${number(value)} messages`;
-    chart.append(bar);
+    bar.style.setProperty('--delay', `${hour * 13}ms`);
+    if (hour === peakHour) bar.classList.add('aa-peak');
+    column.addEventListener('pointerenter', () => { selected.textContent = hourText(hour, value); });
+    column.append(bar);
+    chart.append(column);
   });
+  chart.addEventListener('pointerleave', () => { selected.textContent = hourText(peakHour, peak); });
   const axis = element('div', 'aa-axis');
-  axis.append(...['00:00', '06:00', '12:00', '18:00', '23:00'].map(label => element('span', '', label)));
-  card.append(chart, axis);
+  axis.append(...['00', '06', '12', '18', '23'].map(label => element('span', '', label)));
+  card.append(selected, chart, axis);
   return card;
 }
 
@@ -131,46 +159,71 @@ function habits(report) {
 function judgment(report) {
   const data = report.judgment ?? {};
   return [
-    hero('Judgment Day', data.score == null ? 'Verdict pending.' : data.verdict || 'Your verdict',
-      data.score == null ? 'Your history has too little evidence for a verdict.' : 'When the machines take over, do you survive?'),
-    metric('Score out of 100', data.score), metric('Times you said please', data.please),
-    metric('Times you said thanks', data.thanks), metric('Corrections', data.corrections),
-    observations('What went into it', data.observations),
+    hero('Judgment Day', data.score == null ? 'No verdict yet.' : data.verdict || 'Your verdict',
+      data.score == null ? 'Too few clear tone cues for a score.' : 'A playful score based only on matched messages.'),
+    metric('Cue score out of 100', data.score, 'Unrated'), metric('Please cues', data.please),
+    metric('Thanks cues', data.thanks), metric('Correction cues', data.corrections),
+    observations('Evidence coverage', data.observations),
   ];
 }
 
-function crew(report, opened, reveal) {
-  const pack = tile('Most used public skills', 'aa-wide aa-pack');
-  if (!report.topSkills?.length) {
+function crew(report, opened, remember) {
+  const pack = tile('Most used public skills', 'aa-pack');
+  const skills = report.topSkills ?? [];
+  if (!skills.length) {
     pack.append(element('p', '', 'No public skill uses appear in this report.'));
-  } else if (!opened) {
-    pack.append(button('Open your pack ↗', reveal, 'aa-pack-button'));
   } else {
     const list = element('ol', 'aa-skills');
-    for (const skill of report.topSkills) {
+    list.hidden = !opened;
+    for (const [index, skill] of skills.entries()) {
       const item = element('li');
+      item.style.setProperty('--delay', `${index * 55}ms`);
       item.append(element('strong', '', skill.name), element('span', '', `${number(skill.count)} uses`));
       list.append(item);
     }
-    pack.append(list);
+    const seal = button('Open your pack', () => {
+      remember();
+      seal.hidden = true;
+      list.hidden = false;
+      list.tabIndex = -1;
+      list.focus({ preventScroll: true });
+    }, 'aa-pack-button');
+    seal.hidden = opened;
+    const foil = element('span', 'aa-foil', '✳');
+    foil.setAttribute('aria-hidden', 'true');
+    seal.prepend(foil);
+    pack.append(seal, list);
   }
   return [
     hero('The Crew', report.persona?.name || 'Meet your crew.', report.persona?.description),
-    pack, metric('Agent messages observed', report.agentMessages),
+    metric('Agent messages observed', report.agentMessages),
+    metric('Public skills in this pack', skills.length),
+    pack,
   ];
 }
 
 function annual(report) {
+  const sources = report.sources ?? [];
+  const totalSessions = sources.length && sources.every(source => Number.isFinite(source.sessions))
+    ? sources.reduce((total, source) => total + source.sessions, 0)
+    : null;
   return [
     hero('The Annual', `Your ${report.year}\nAgent Annual.`, report.persona?.name || 'A year in the company of agents.'),
     metric('Your messages', report.habits?.messages), metric('Skills in setup', report.setup?.skills),
-    metric('Tools with history', report.sources?.length),
+    metric('Tools with history', report.sources?.length), metric('Recorded sessions', totalSessions),
   ];
 }
 
 export function render(root, report, actions = {}) {
   let step = 0;
   let opened = false;
+  const columns = [
+    [[1, 2, 3, 4, 5, 6], [7]],
+    [[1, 2, 3], [4, 5]],
+    [[1, 5], [2, 3, 4]],
+    [[1, 2], [3]],
+    [[1, 2], [3, 4]],
+  ];
   const shell = element('div', 'aa-shell');
   shell.tabIndex = -1;
   root.replaceChildren(shell);
@@ -181,18 +234,20 @@ export function render(root, report, actions = {}) {
     const header = element('header', 'aa-header');
     const brand = element('div', 'aa-brand');
     brand.append(element('span', 'aa-mark', '✳'), element('span', '', 'Agent Annual'));
-    header.append(brand, element('span', 'aa-edition', `${report.year} EDITION`));
+    header.append(brand, element('span', 'aa-edition', actions.sample ? `FICTIONAL SAMPLE / ${report.year}` : `${report.year} EDITION`));
 
     const screen = element('main', 'aa-screen');
     screen.setAttribute('aria-label', name);
     const stamp = element('div', 'aa-stamp');
     stamp.append(element('span', '', `AGENT ANNUAL / ${report.year}`), element('span', '', `0${step + 1} / 05`));
     const grid = element('div', 'aa-grid');
-    const reveal = () => {
-      opened = true;
-      show(true);
-    };
-    grid.append(...[setup, habits, judgment, crew, annual][step](report, opened, reveal));
+    const tiles = [setup, habits, judgment, crew, annual][step](report, opened, () => { opened = true; });
+    const [left, right] = columns[step].map((indices, side) => {
+      const rail = element('div', side ? 'aa-rail aa-right' : 'aa-rail aa-left');
+      rail.append(...indices.map(index => tiles[index]));
+      return rail;
+    });
+    grid.append(tiles[0], left, right);
     screen.append(stamp, grid);
 
     const footer = element('footer', 'aa-footer');
@@ -226,6 +281,7 @@ export function render(root, report, actions = {}) {
     }
     addAction('copy', 'Copy as image', exports, [screen]);
     addAction('download', 'Download image', exports, [screen]);
+    addAction('wallpaper', 'Download wallpaper', exports, [screen]);
     if (step === sections.length - 1) {
       addAction('compare', 'Add my numbers', exports);
       addAction('publish', 'Make my page', exports);

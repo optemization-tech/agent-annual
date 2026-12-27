@@ -147,3 +147,16 @@ test('Cursor nested messages need trustworthy per-message dates', async () => {
   assert.equal(empty.setup.skills, null);
   assert.deepEqual(empty.warnings, []);
 });
+
+test('unmarked user turns use inferred attribution while known automation is excluded', async () => {
+  const callbacks = [];
+  const rows = [
+    { role: 'user', timestamp: at, content: 'Please process the batch.' },
+    { role: 'user', timestamp: at, content: 'Please process job two.', author: 'agent' },
+    { role: 'user', timestamp: at, content: 'Please process job three.', isSynthetic: true },
+    { role: 'user', timestamp: at, content: 'You are working inside Orca. Please process job four.' },
+  ];
+  await collect([file('.cursor/projects/demo/agent-transcripts/chat.jsonl', rows)],
+    { year, onMessage: ({ author }) => callbacks.push(author) });
+  assert.deepEqual(callbacks, ['human', 'agent', 'unknown', 'unknown']);
+});
