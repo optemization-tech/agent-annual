@@ -168,10 +168,13 @@ function judgment(report) {
 }
 
 function crew(report, opened, remember) {
-  const pack = tile('Most used public skills', 'aa-pack');
+  const pack = tile('Recognized public skill activity', 'aa-pack');
   const skills = report.topSkills ?? [];
   if (!skills.length) {
-    pack.append(element('p', '', 'No public skill uses appear in this report.'));
+    pack.append(
+      element('p', '', 'No supported skill calls found.'),
+      element('p', '', 'Annual counts a limited list of public skills when their use appears in a supported history record. Your other skills may still have been used.'),
+    );
   } else {
     const list = element('ol', 'aa-skills');
     list.hidden = !opened;
@@ -197,7 +200,7 @@ function crew(report, opened, remember) {
   return [
     hero('The Crew', report.persona?.name || 'Meet your crew.', report.persona?.description),
     metric('Agent messages observed', report.agentMessages),
-    metric('Public skills in this pack', skills.length),
+    metric('Recognized public skills', skills.length || null, 'No matches'),
     pack,
   ];
 }
@@ -234,7 +237,14 @@ export function render(root, report, actions = {}) {
     const header = element('header', 'aa-header');
     const brand = element('div', 'aa-brand');
     brand.append(element('span', 'aa-mark', '✳'), element('span', '', 'Agent Annual'));
-    header.append(brand, element('span', 'aa-edition', actions.sample ? `FICTIONAL SAMPLE / ${report.year}` : `${report.year} EDITION`));
+    header.append(brand);
+    if (actions.coverageNote) {
+      const note = element('span', 'aa-coverage-note', actions.coverageNote);
+      note.setAttribute('role', 'status');
+      header.append(note);
+    }
+    if (actions.showImportNotes) header.append(button('Import notes', actions.showImportNotes, 'aa-import-button'));
+    header.append(element('span', 'aa-edition', actions.sample ? `FICTIONAL SAMPLE / ${report.year}` : `${report.year} EDITION`));
 
     const screen = element('main', 'aa-screen');
     screen.setAttribute('aria-label', name);

@@ -49,21 +49,13 @@ export function start() {
   let year = currentYear;
 
   function finish(report, isDemo = false, diagnostics = []) {
-    const story = element('div');
-    const footer = element('footer');
-    footer.className = 'entry-footer';
-    const otherDiagnostics = diagnostics.filter(diagnostic => diagnostic !== cursorMissingDates);
-    if (otherDiagnostics.length) {
-      const details = element('details');
-      const list = element('ul');
-      for (const diagnostic of otherDiagnostics) list.append(element('li', diagnostic));
-      details.append(element('summary', 'History coverage and import notes'), list);
-      footer.append(details);
-    }
+    const notes = diagnostics.filter(note => note !== cursorMissingDates);
     const actions = {
       download: downloadImage,
       wallpaper: downloadWallpaper,
       sample: isDemo,
+      coverageNote: diagnostics.includes(cursorMissingDates) ? cursorMissingDates : undefined,
+      ...(notes.length ? { showImportNotes: () => openImportNotes(notes) } : {}),
       restart: () => {
         inputs.length = 0;
         show();
@@ -72,16 +64,26 @@ export function start() {
     };
     if (globalThis.ClipboardItem && navigator.clipboard?.write) actions.copy = copyImage;
     actions.learn = () => openLearning(report);
-    root.replaceChildren(story);
-    if (otherDiagnostics.length) root.append(footer);
-    if (diagnostics.includes(cursorMissingDates)) {
-      const note = element('p', cursorMissingDates);
-      note.className = 'entry-coverage';
-      note.setAttribute('role', 'status');
-      root.prepend(note);
-    }
-    render(story, report, actions);
-    story.querySelector('h1')?.focus();
+    render(root, report, actions);
+    root.querySelector('h1')?.focus();
+  }
+
+  function openImportNotes(notes) {
+    const opener = document.activeElement;
+    const dialog = element('dialog');
+    dialog.className = 'entry-import-notes';
+    dialog.setAttribute('aria-label', 'History coverage and import notes');
+    const list = element('ul');
+    for (const note of notes) list.append(element('li', note));
+    const close = button('Close', () => dialog.close());
+    close.autofocus = true;
+    dialog.append(element('h2', 'History coverage and import notes'), list, close);
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      opener?.focus();
+    }, { once: true });
+    dialog.showModal();
   }
 
   function review({ report, diagnostics = [] }, panel, notice) {
