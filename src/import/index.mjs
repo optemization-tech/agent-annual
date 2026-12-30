@@ -97,10 +97,11 @@ const injected = /orca_session_id:|\borca orchestration (?:ask|check|reply|send)
 // Newer Claude Code rows say who sent a turn. Trust that over the text.
 function sentByMachine(row) {
   if (row.isSynthetic || row.isCompactSummary || row.hostSaysNotTyped || row.promptSource === 'system') return true;
+  // Scripts that use the SDK can label their own prompts as human.
+  if (typeof row.entrypoint === 'string' && row.entrypoint.startsWith('sdk-')) return true;
   if (row.origin?.kind) return row.origin.kind !== 'human';
   if (['host_synthetic', 'auto_continuation'].includes(row.turnOrigin)) return true;
-  const scripted = typeof row.entrypoint === 'string' && row.entrypoint.startsWith('sdk-');
-  return scripted || (row.turnOrigin === 'sdk' && row.entrypoint === 'claude-desktop');
+  return row.turnOrigin === 'sdk' && row.entrypoint === 'claude-desktop';
 }
 
 function authorOf(message, row, source, delegated, automated) {

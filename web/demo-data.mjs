@@ -22,7 +22,7 @@ export const demo = {
       { name: 'calendar', calls: 312, configured: true },
       { name: 'weather', calls: 9, configured: false },
     ],
-    used: 3, configured: 8, neverCalled: 6, unnamedCalls: 0,
+    used: 3, configured: 8, neverCalled: 6, unnamedCalls: 0, unnamedServers: 0,
   },
   subagents: {
     top: [{ name: 'Explore', runs: 214 }, { name: 'general-purpose', runs: 96 }],

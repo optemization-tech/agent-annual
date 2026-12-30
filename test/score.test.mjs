@@ -12,7 +12,7 @@ const facts = {
   skills: { top: [{ name: 'imagegen', count: 2, inferred: 0, first: '2026-01', last: '2026-03' }],
     used: 1, installed: 1, neverUsed: 0 },
   connectors: { top: [{ name: 'weather', calls: 4, configured: true }],
-    used: 1, configured: 2, neverCalled: 1, unnamedCalls: 0 },
+    used: 1, configured: 2, neverCalled: 1, unnamedCalls: 0, unnamedServers: 0 },
   subagents: { top: [{ name: 'Explore', runs: 3 }], used: 1, mostInOneSession: 2 },
   hooks: { count: 0, events: [], topEvent: null, drop: true, reason: 'No hooks are set up.' },
   rules: { count: null, busiestMonth: { month: '2026-02', count: 3 }, drop: false },

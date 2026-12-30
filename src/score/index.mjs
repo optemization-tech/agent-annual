@@ -209,6 +209,7 @@ export function createScorer({ timeZone } = {}) {
         top: connectors.top.map(({ name, calls, configured }) => ({ name, calls, configured })),
         used: connectors.used, configured: connectors.configured,
         neverCalled: connectors.neverCalled, unnamedCalls: connectors.unnamedCalls,
+        unnamedServers: connectors.unnamedServers,
       },
       subagents: {
         top: subagents.top.map(({ name, runs }) => ({ name, runs })),

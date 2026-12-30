@@ -8,7 +8,7 @@ the time zone of the device. All values cover the selected year only.
 | --- | --- | --- |
 | `schemaVersion` | Version of this shape | `2` |
 | `namesHidden` | The UI sets this to hide names | `false` |
-| `skills.top[]` | Every skill used, by count. `inferred` is the part that comes from file reads | `{ name: 'pdf', count: 12, inferred: 0, first: '2026-08', last: '2026-10' }` |
+| `skills.top[]` | Every skill used, by count. `pdf` and `pack:pdf` count as one skill. `inferred` is the part that comes from file reads | `{ name: 'pdf', count: 12, inferred: 0, first: '2026-08', last: '2026-10' }` |
 | `skills.used` | Number of skills in `top` | `3` |
 | `skills.installed` | Installed skills. One name in two tools counts once | `38` |
 | `skills.neverUsed` | Installed skills with no call, file read or typed command | `35` |
@@ -17,6 +17,7 @@ the time zone of the device. All values cover the selected year only.
 | `connectors.configured` | Servers in the settings read | `8` |
 | `connectors.neverCalled` | Configured servers with no call | `6` |
 | `connectors.unnamedCalls` | Calls to servers with no safe name | `0` |
+| `connectors.unnamedServers` | Servers with only an ID. The largest could outrank `top` | `0` |
 | `subagents.top[]` | Subagent types, by runs | `{ name: 'Explore', runs: 214 }` |
 | `subagents.used` | Number of types in `top` | `2` |
 | `subagents.mostInOneSession` | Largest number of runs in one session | `17` |
@@ -52,6 +53,9 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
   shares at least three tools, and 60% of its tools, with exactly one named server.
 - Rule and memory months come from file edits by an agent. Edits made by hand or
   through a shell command do not appear.
+- The reader opens only `.claude`, `.codex` and `.cursor`. Claude Code keeps most
+  servers in `~/.claude.json`, so `configured` and `neverCalled` leave those out.
+  `installed` leaves out plugins, linked folders and `~/.agents`.
 - Turns that a script, a host or another agent sent do not count as the user's.
   This includes `codex exec` and `claude -p`, also when a person ran them by hand.
 

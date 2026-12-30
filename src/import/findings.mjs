@@ -27,6 +27,7 @@ export function createFindings() {
   const configured = new Map();
   const events = new Map();
   let unnamed = 0;
+  let unnamedServers = 0;
   let calls = 0;
 
   function connector(name, count) {
@@ -77,15 +78,19 @@ export function createFindings() {
         return;
       }
       if (!name) return;
-      const entry = skills.get(name) ?? { name, count: 0, inferred: 0, first: month, last: month };
+      // One skill can appear as pdf and as pack:pdf. Show its most used spelling.
+      const skill = skillKey(name);
+      const entry = skills.get(skill) ?? { spellings: new Map(), count: 0, inferred: 0, first: month, last: month };
       entry.count++;
+      add(entry.spellings, name);
       entry.inferred += Number(Boolean(inferred));
       if (month < entry.first) entry.first = month;
       if (month > entry.last) entry.last = month;
-      skills.set(name, entry);
+      skills.set(skill, entry);
     },
     finish({ hooksRead, connectorsRead, counts }) {
-      const spelling = key => [...connectors.get(key)].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))[0][0];
+      const mostUsed = names => [...names].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))[0][0];
+      const spelling = key => mostUsed(connectors.get(key));
       for (const { calls: count, tools } of identified.values()) {
         // Name an id only when it shares most of its tools with one named server.
         const matches = [...toolsets].filter(([, named]) => {
@@ -93,7 +98,10 @@ export function createFindings() {
           return shared >= 3 && shared >= tools.size * 0.6;
         });
         if (matches.length === 1) connector(spelling(matches[0][0]), count);
-        else unnamed += count;
+        else {
+          unnamed += count;
+          unnamedServers++;
+        }
       }
       const known = [...new Set([...connectors.keys(), ...configured.keys()])].sort((a, b) => b.length - a.length);
       for (const [server, count] of scoped) {
@@ -101,7 +109,7 @@ export function createFindings() {
         if (!key) unnamed += count;
         else connector(configured.get(key) ?? spelling(key), count);
       }
-      const used = new Set([...[...skills.keys()].map(skillKey), ...typed]);
+      const used = new Set([...skills.keys(), ...typed]);
       const active = [...connectors].map(([key, spellings]) => ({
         name: spelling(key),
         calls: [...spellings.values()].reduce((sum, count) => sum + count, 0),
@@ -117,7 +125,8 @@ export function createFindings() {
       const topMemory = busiest(notes);
       return {
         skills: {
-          top: [...skills.values()].sort(byCount('count')),
+          top: [...skills.values()].map(({ spellings, ...entry }) => ({ name: mostUsed(spellings), ...entry }))
+            .sort(byCount('count')),
           used: skills.size,
           installed: counts.skills,
           neverUsed: counts.skills === null || !calls ? null
@@ -130,6 +139,7 @@ export function createFindings() {
           neverCalled: !connectorsRead || !calls ? null
             : [...configured.keys()].filter(key => !connectors.has(key)).length,
           unnamedCalls: unnamed,
+          unnamedServers,
         },
         subagents: {
           top: [...subagents].map(([name, runs]) => ({ name, runs })).sort(byCount('runs')),

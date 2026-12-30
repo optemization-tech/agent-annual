@@ -30,7 +30,7 @@ test('skills count calls and file reads from every tool, with first and last mon
       claude('2025-06-10T12:00:00Z', 'Skill', { skill: 'last-year' }),
       claude(june, 'Skill', { skill: 'packages/private-folder:ship-it' }),
       { type: 'user', timestamp: june, message: { role: 'user', content: '<command-name>/typed-only</command-name>' } }]),
-    file('.claude/projects/demo/one/subagents/agent-1.jsonl', [claude(june, 'Skill', { skill: 'pack:tidy-notes' })]),
+    file('.claude/projects/demo/one/subagents/agent-1.jsonl', [claude(june, 'Skill', { skill: 'tidy-notes' })]),
     file('.codex/sessions/two.jsonl', [read('a'), read('b')]),
     file('.cursor/projects/demo/agent-transcripts/three/three.jsonl', [
       cursorCall('Read', { path: '/x/.cursor/skills/undated/SKILL.md' }),
@@ -70,7 +70,7 @@ test('connectors merge spellings with settings and keep unknown ids unnamed', as
   ], options);
   assert.deepEqual(facts.connectors, {
     top: [{ name: 'Weather', calls: 7, configured: true }, { name: 'Calendar', calls: 2, configured: false }],
-    used: 2, configured: 2, neverCalled: 1, unnamedCalls: 3,
+    used: 2, configured: 2, neverCalled: 1, unnamedCalls: 3, unnamedServers: 1,
   });
   assert.doesNotMatch(JSON.stringify(facts), /FICTIONAL_PRIVATE|1111-4222/);
 });
@@ -133,9 +133,9 @@ test('machine-sent turns are not credited to the person', async () => {
     payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
   await collect([
     file('.claude/projects/demo/one.jsonl', [
-      say('typed', { origin: { kind: 'human' }, entrypoint: 'sdk-cli' }), say('plain'),
+      say('typed', { origin: { kind: 'human' }, entrypoint: 'claude-desktop' }), say('plain'),
       say('summary', { isCompactSummary: true }), say('notice', { origin: { kind: 'task-notification' } }),
-      say('script', { entrypoint: 'sdk-cli' }), say('host', { turnOrigin: 'host_synthetic' }),
+      say('script', { entrypoint: 'sdk-ts', origin: { kind: 'human' } }), say('host', { turnOrigin: 'host_synthetic' }),
       say('<system-reminder>context</system-reminder>\nreal words', { origin: { kind: 'human' } }),
       say('<pasted_content>notes</pasted_content>'), say('Reply with orca orchestration send')]),
     file('.codex/sessions/exec.jsonl', [{ type: 'session_meta', payload: { id: 'x', source: 'exec' } }, codexSay('batch')]),
