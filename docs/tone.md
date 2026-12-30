@@ -28,7 +28,7 @@ All three conditions must hold. If one fails, the recap shows no score and no ve
 
 The persona does not use the tone model. It comes from the clearest finding of the year, such as skills, subagents, connectors or work hours, and needs at least 12 messages. The rules are in `src/score/persona.mjs`.
 
-The kind share by month and by tool needs at least 20 rated messages in that month or tool.
+The tone tiles also need a score. The kind share by month and by tool needs at least 20 rated messages in that month or tool.
 
 ## The score
 

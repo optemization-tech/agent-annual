@@ -65,7 +65,7 @@ function ranking(entries, key, unit) {
   for (const entry of entries) {
     const row = element('li');
     const name = element('strong', '', shorten(entry.label ?? entry.name));
-    name.title = entry.name;
+    name.title = entry.label ?? entry.name;
     const bar = element('span', 'aa-share');
     bar.style.setProperty('--width', `${100 * entry[key] / top}%`);
     row.append(name, element('span', 'aa-count', typeof unit === 'function' ? unit(entry[key]) : count(entry[key], unit)), bar);
@@ -304,7 +304,8 @@ function judgment(report) {
   const data = report.judgment ?? {};
   const { tier } = find.verdictFindings(data);
   const right = [];
-  const tones = find.toneFindings(data.messageTones);
+  // Too few rated messages for a score are too few for these tiles as well.
+  const tones = tier && find.toneFindings(data.messageTones);
   if (tones) {
     const sounded = tile('How you sounded', tones.headline, 'aa-tones');
     sounded.append(ranking(tones.labels, 'count', number));
@@ -339,7 +340,7 @@ function skillCard(skill, index, unit) {
   const card = element('li', index ? 'aa-card' : 'aa-card aa-first');
   card.style.setProperty('--tilt', `${[-1.4, 1.1, -0.7, 1.5, -1.1][index % 5]}deg`);
   const name = element('strong', '', shorten(skill.label, 24));
-  name.title = skill.name;
+  name.title = skill.label;
   // The type shrinks for a long word, so no word breaks across lines.
   const longest = Math.max(...name.textContent.split(' ').map(word => word.length));
   if (longest > 12) name.className = 'aa-longer';
@@ -357,7 +358,7 @@ function packTile(skills, opened, remember) {
   const { list: top, loaded, reads } = find.skillUse(skills);
   const shown = top.slice(0, PACK_SIZE);
   if (!shown.length) return tile('Your skill pack', 'No skill use found in this history.', 'aa-stage');
-  const leader = !find.leads(top, 'uses') ? 'Your top skills tied for first.'
+  const leader = !find.leads(top, 'uses') ? find.skillFindings(skills).headline
     : loaded ? `${shorten(top[0].label)} was loaded by your agents the most.` : `${shorten(top[0].label)} led the pack.`;
   const card = tile('Your skill pack', opened ? leader : loaded ? 'These skills were loaded by your agents.'
     : shown.length === 1 ? 'One skill did the work.' : `Your top ${shown.length} skills are in here.`, 'aa-stage');

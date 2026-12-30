@@ -48,7 +48,7 @@
       render(root, {
         ...report,
         judgment: {
-          score: null,
+          score: null, messageTones: { kind: 3, neutral: 3, curt: 0, frustrated: 0, rated: 6 },
           coverage: 'No score this year. The tone model was sure about 6 of your 40 messages, and that is too few.',
         },
       });
@@ -56,6 +56,7 @@
       for (const text of ['No verdict yet.', 'No score this year.', '6 of your 40 messages', 'On the List']) {
         if (!root.textContent.includes(text)) throw new Error('Missing unrated evidence: ' + text);
       }
+      if (root.querySelector('.aa-tones')) throw new Error('Six rated messages are too few for a tone tile.');
       if (root.querySelector('.aa-ladder [aria-current]')) throw new Error('A ladder without a score has a marker.');
       const chart = root.ownerDocument.createElement('div');
       frame.contentDocument.body.append(chart);
