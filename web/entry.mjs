@@ -118,7 +118,7 @@ export function start() {
     const privacy = element('p', 'History stays on this device. Choose your agent folders to make your Annual.');
     privacy.className = 'entry-muted';
     panel.append(privacy);
-    const yearLabel = element('label', 'Calendar year (UTC)');
+    const yearLabel = element('label', 'Calendar year');
     const yearInput = element('input');
     yearInput.type = 'number';
     yearInput.min = '2000';

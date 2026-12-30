@@ -8,7 +8,7 @@ async function* visit(directory) {
   for await (const entry of await opendir(directory)) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (!['.git', 'node_modules', 'subagents', 'plugins'].includes(entry.name)) {
+      if (!['.git', 'node_modules', 'plugins'].includes(entry.name)) {
         yield* visit(path);
       }
     } else if (entry.isFile() && classify(path)) {

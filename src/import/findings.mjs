@@ -1,0 +1,151 @@
+import { connectorKey, skillKey } from './names.mjs';
+
+const byCount = (count) => (a, b) => b[count] - a[count] || (a.name < b.name ? -1 : 1);
+const add = (map, key, amount = 1) => map.set(key, (map.get(key) ?? 0) + amount);
+
+function peak(counts) {
+  const top = Math.max(0, ...counts.values());
+  const leaders = [...counts].filter(([, count]) => count === top);
+  return leaders.length === 1 ? { name: leaders[0][0], count: top } : null;
+}
+
+const finding = (metric, reason) => reason ? { ...metric, drop: true, reason } : { ...metric, drop: false };
+
+export function createFindings() {
+  const seen = new Set();
+  const skills = new Map();
+  const connectors = new Map();
+  const scoped = new Map();
+  const identified = new Map();
+  const typed = new Set();
+  const toolsets = new Map();
+  const subagents = new Map();
+  const sessions = new Map();
+  const ruleMonths = new Map();
+  const memoryNotes = new Map();
+  const installed = new Set();
+  const configured = new Map();
+  const events = new Map();
+  let unnamed = 0;
+  let calls = 0;
+
+  function connector(name, count) {
+    const key = connectorKey(name);
+    if (!connectors.has(key)) connectors.set(key, new Map());
+    add(connectors.get(key), name, count);
+  }
+
+  return {
+    installed: name => installed.add(skillKey(name)),
+    configured: name => configured.set(connectorKey(name), name),
+    hook: event => { if (/^[A-Za-z]{1,40}$/.test(event)) add(events, event); },
+    call({ kind, name, path, inferred, server, tool, scoped: project }, { id, month, session }) {
+      // A file read can repeat within a session. Count that skill once there.
+      const key = kind === 'skill' && inferred ? `read:${session}:${name}` : id;
+      if (kind === 'typed') {
+        if (name) typed.add(skillKey(name));
+        return;
+      }
+      if (seen.has(key)) return;
+      seen.add(key);
+      calls++;
+      if (kind === 'rule') return add(ruleMonths, month);
+      if (kind === 'memory') {
+        if (!memoryNotes.has(path) || month < memoryNotes.get(path)) memoryNotes.set(path, month);
+        return;
+      }
+      if (project) return add(scoped, project);
+      if (server) {
+        const entry = identified.get(server) ?? { calls: 0, tools: new Set() };
+        entry.calls++;
+        if (tool) entry.tools.add(tool);
+        identified.set(server, entry);
+        return;
+      }
+      if (kind === 'subagent') {
+        add(sessions, session);
+        if (name) add(subagents, name);
+        return;
+      }
+      if (kind === 'connector') {
+        if (name) {
+          connector(name, 1);
+          const key = connectorKey(name);
+          if (!toolsets.has(key)) toolsets.set(key, new Set());
+          if (tool) toolsets.get(key).add(tool);
+        } else unnamed++;
+        return;
+      }
+      if (!name) return;
+      const entry = skills.get(name) ?? { name, count: 0, inferred: 0, first: month, last: month };
+      entry.count++;
+      entry.inferred += Number(Boolean(inferred));
+      if (month < entry.first) entry.first = month;
+      if (month > entry.last) entry.last = month;
+      skills.set(name, entry);
+    },
+    finish({ hooksRead, connectorsRead, counts }) {
+      const spelling = key => [...connectors.get(key)].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))[0][0];
+      for (const { calls: count, tools } of identified.values()) {
+        // Name an id only when it shares most of its tools with one named server.
+        const matches = [...toolsets].filter(([, named]) => {
+          const shared = [...tools].filter(tool => named.has(tool)).length;
+          return shared >= 3 && shared >= tools.size * 0.6;
+        });
+        if (matches.length === 1) connector(spelling(matches[0][0]), count);
+        else unnamed += count;
+      }
+      const known = [...new Set([...connectors.keys(), ...configured.keys()])].sort((a, b) => b.length - a.length);
+      for (const [server, count] of scoped) {
+        const key = known.find(name => connectorKey(server).endsWith(`_${name}`));
+        if (!key) unnamed += count;
+        else connector(configured.get(key) ?? spelling(key), count);
+      }
+      const used = new Set([...[...skills.keys()].map(skillKey), ...typed]);
+      const active = [...connectors].map(([key, spellings]) => ({
+        name: spelling(key),
+        calls: [...spellings.values()].reduce((sum, count) => sum + count, 0),
+        configured: configured.has(key),
+      })).sort(byCount('calls'));
+      const notes = new Map();
+      for (const month of memoryNotes.values()) add(notes, month);
+      const busiest = counted => {
+        const top = peak(counted);
+        return top && { month: top.name, count: top.count };
+      };
+      const topRules = busiest(ruleMonths);
+      const topMemory = busiest(notes);
+      return {
+        skills: {
+          top: [...skills.values()].sort(byCount('count')),
+          used: skills.size,
+          installed: counts.skills,
+          neverUsed: counts.skills === null || !calls ? null
+            : [...installed].filter(name => !used.has(name)).length,
+        },
+        connectors: {
+          top: active,
+          used: active.length,
+          configured: connectorsRead ? configured.size : null,
+          neverCalled: !connectorsRead || !calls ? null
+            : [...configured.keys()].filter(key => !connectors.has(key)).length,
+          unnamedCalls: unnamed,
+        },
+        subagents: {
+          top: [...subagents].map(([name, runs]) => ({ name, runs })).sort(byCount('runs')),
+          used: subagents.size,
+          mostInOneSession: sessions.size ? Math.max(...sessions.values()) : null,
+        },
+        hooks: finding({
+          count: counts.hooks, events: [...events.keys()].sort(), topEvent: peak(events),
+        }, events.size ? '' : hooksRead ? 'No hooks are set up.' : 'No hook settings were read.'),
+        rules: finding({ count: counts.rules, busiestMonth: topRules },
+          topRules ? '' : 'No single month stands out for rule edits in the history.'),
+        memory: finding({ count: counts.memory, busiestMonth: topMemory },
+          topMemory ? '' : 'No single month stands out for new memory notes in the history.'),
+      };
+    },
+    get installedCount() { return installed.size; },
+    get configuredCount() { return configured.size; },
+  };
+}

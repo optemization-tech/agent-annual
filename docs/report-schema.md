@@ -1,0 +1,66 @@
+# Report schema, version 2
+
+The local reader builds one report object. Nothing in it leaves the device
+unless the user exports or publishes it. Months, dates, hours and weekdays use
+the time zone of the device. All values cover the selected year only.
+
+| Field | Meaning | Example |
+| --- | --- | --- |
+| `schemaVersion` | Version of this shape | `2` |
+| `namesHidden` | The UI sets this to hide names | `false` |
+| `skills.top[]` | Every skill used, by count. `inferred` is the part that comes from file reads | `{ name: 'pdf', count: 12, inferred: 0, first: '2026-08', last: '2026-10' }` |
+| `skills.used` | Number of skills in `top` | `3` |
+| `skills.installed` | Installed skills. One name in two tools counts once | `38` |
+| `skills.neverUsed` | Installed skills with no call, file read or typed command | `35` |
+| `connectors.top[]` | Servers seen in tool calls. `configured` means the server is also in the settings read | `{ name: 'github', calls: 1840, configured: true }` |
+| `connectors.used` | Number of servers in `top` | `3` |
+| `connectors.configured` | Servers in the settings read | `8` |
+| `connectors.neverCalled` | Configured servers with no call | `6` |
+| `connectors.unnamedCalls` | Calls to servers with no safe name | `0` |
+| `subagents.top[]` | Subagent types, by runs | `{ name: 'Explore', runs: 214 }` |
+| `subagents.used` | Number of types in `top` | `2` |
+| `subagents.mostInOneSession` | Largest number of runs in one session | `17` |
+| `hooks.events` | Hook events covered | `['SessionStart', 'Stop']` |
+| `hooks.topEvent` | Event with the most hooks. `null` on a tie | `{ name: 'Stop', count: 3 }` |
+| `rules.busiestMonth` | Month with the most edits to rule files, in any project | `{ month: '2026-09', count: 21 }` |
+| `memory.busiestMonth` | Month with the most new memory notes | `{ month: '2026-11', count: 9 }` |
+| `hooks`, `rules`, `memory`: `count` | Items in the setup, or `null` if not read | `16` |
+| `hooks`, `rules`, `memory`: `drop`, `reason` | `drop: true` tells the UI to leave the metric out | `true`, `'No hooks are set up.'` |
+| `habits.hours` | Messages by local hour, 0 to 23 | `[221, 135, …]` |
+| `habits.weekdays` | Messages by local weekday, Sunday first | `[702, 2388, …]` |
+| `habits.busiestHour`, `busiestWeekday` | The peak, or `null` on a tie | `14`, `'Tuesday'` |
+| `habits.longestStreak` | Most days in a row with a message from the user | `{ days: 19, first: '2026-11-02', last: '2026-11-20' }` |
+| `habits.longestSession` | Longest stretch in one session with no gap over 60 minutes between the user's messages | `{ minutes: 262, messages: 74, date: '2026-10-14' }` |
+| `habits.longestMessageWords` | Words in the longest message, with pasted text | `2140` |
+| `habits.messageLength[]` | Average message length by month | `{ month: '2026-05', messages: 912, avgWords: 21.1 }` |
+| `judgment.coverage` | Footnote text, not a tile | `'40 rated and 9 unrated messages…'` |
+
+Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
+`sources[].last` are now local dates, such as `'2026-02-21'`.
+
+## How each tool is counted
+
+- **Claude Code:** tool calls in session and subagent logs. A call that a
+  resumed session repeats counts once.
+- **Codex:** completed items. Codex has no skill call, so one read of a
+  `SKILL.md` file counts as one use for each session. Subagent runs come from
+  session headers.
+- **Cursor:** tool calls have no date. They use the time stamp of the user turn
+  before them. Calls with no earlier stamp are left out. Skills count as in Codex.
+- Typed commands such as `/pdf` count only for `neverUsed`, not in `top`.
+- Some hosts log a server ID in place of a name. An ID gets a name only when it
+  shares at least three tools, and 60% of its tools, with exactly one named server.
+- Rule and memory months come from file edits by an agent. Edits made by hand or
+  through a shell command do not appear.
+- Turns that a script, a host or another agent sent do not count as the user's.
+  This includes `codex exec` and `claude -p`, also when a person ran them by hand.
+
+## Names
+
+Names of skills, connectors and subagents are real by default. They can include
+the name of a client or product. Names that look like a path, an address, an ID
+or a credential are left out.
+
+Pass the report through `displayReport` from `src/score/names.mjs` before each
+render or export. With `namesHidden: true` it returns `Skill 1`, `Connector 1`
+and `Subagent 1`, in rank order.

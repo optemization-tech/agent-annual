@@ -63,14 +63,16 @@ each agent folder through **Add folder**. Keep the original folder names
 the local command.
 
 The reader works offline after the page and its assets load. The recap uses
-the actual dates in the selected calendar year, in UTC. If the date range
+the actual dates in the selected calendar year, in your local time zone. If the date range
 spans 31 calendar days or less, confirm that it is your complete history since
 you started or add another source. Cursor messages without reliable dates
 stay out of annual counts and scoring.
 
 History text is processed in memory. The local reader has no uploads,
 analytics, or remote assets. Saved images show the visible recap, which uses
-aggregate facts and fixed observation text. Image copy requires browser
+aggregate facts, fixed observation text, and the names of your skills,
+connectors, and subagents. Those names can reveal a tool or a client, so check an
+image before you share it. See the [report schema](docs/report-schema.md). Image copy requires browser
 clipboard support. PNG downloads and wallpaper are available from the recap.
 
 Run `npm test` to check synthetic histories. Use `npm pack` to build a local

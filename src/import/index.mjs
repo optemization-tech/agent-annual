@@ -1,13 +1,14 @@
+import { createClock } from './clock.mjs';
+import { createFindings } from './findings.mjs';
+import { connectorName, safeName, skillName } from './names.mjs';
 import { classify } from './paths.mjs';
+import { cursorTime, toolCalls } from './tools.mjs';
 import { decompress } from './zstd.mjs';
 
 export const cursorMissingDates = 'Cursor: some messages lack reliable dates and were excluded.';
 
 const maxLine = 4 * 1024 * 1024;
-const publicSkills = new Set([
-  'imagegen', 'openai-docs', 'skill-creator', 'skill-installer', 'pdf',
-  'spreadsheet', 'doc', 'playwright',
-]);
+export const schemaVersion = 2;
 
 async function* lines(stream, oversized) {
   const reader = stream.getReader();
@@ -89,51 +90,77 @@ function normalize(row, source, kind) {
     evidence: item, blocks: item.content, variant: source === 'Codex' && role === 'user' ? 'response' : undefined };
 }
 
-function authorOf(message, row, delegated) {
+// Hosts wrap the context they add in tags such as <environment_context>.
+// Typed commands and pasted text also arrive in tags, but a person sent them.
+const injected = /orca_session_id:|\borca orchestration (?:ask|check|reply|send)\b|^\s*<(?!command-|bash-|pasted_)(?:skill|[a-z]+(?:[_-][a-z]+)+)[\s>]/;
+
+// Newer Claude Code rows say who sent a turn. Trust that over the text.
+function sentByMachine(row) {
+  if (row.isSynthetic || row.isCompactSummary || row.hostSaysNotTyped || row.promptSource === 'system') return true;
+  if (row.origin?.kind) return row.origin.kind !== 'human';
+  if (['host_synthetic', 'auto_continuation'].includes(row.turnOrigin)) return true;
+  const scripted = typeof row.entrypoint === 'string' && row.entrypoint.startsWith('sdk-');
+  return scripted || (row.turnOrigin === 'sdk' && row.entrypoint === 'claude-desktop');
+}
+
+function authorOf(message, row, source, delegated, automated) {
   if (message.role === 'assistant') return 'agent';
   const evidence = message.evidence.author ?? row.author;
   if (delegated || evidence === 'agent') return 'agent';
-  if (evidence === 'unknown' || row.isSynthetic ||
-      /^(?:\s*<(?:user_instructions|environment_context|system-reminder|local-command-|task-notification)|\s*# AGENTS\.md|\s*(?:You are working inside Orca|=== (?:TASK|CLI COMMANDS) ===)|\s*\/)/im.test(message.text)) {
+  if (automated || evidence === 'unknown' || sentByMachine(row) || (source !== 'Cursor' && injected.test(message.text)) ||
+      /^(?:\s*<(?:user_instructions|environment_context|system-reminder|local-command-|task-notification)|\s*# AGENTS\.md|\s*(?:You are working inside Orca|You are a dispatched worker|=== (?:TASK|CLI COMMANDS) ===)|\s*\/)/im.test(message.text)) {
     return 'unknown';
   }
   return 'human';
 }
 
-function applyConfig(input, file, setup, source) {
+function applyConfig(input, file, setup, source, findings) {
+  const connector = value => {
+    const name = connectorName(value);
+    if (name) findings.configured(name);
+  };
   if (file === 'config.toml') {
     const names = new Set();
     for (const match of input.matchAll(/^\s*\[mcp_servers\.(?:"([^"]+)"|'([^']+)'|([\w-]+))\s*\]/gm)) {
       names.add(match[1] ?? match[2] ?? match[3]);
     }
-    for (const name of names) setup.connectors.add(hash(source + name));
+    for (const name of names) connector(name);
     return;
   }
   const config = JSON.parse(input || '{}');
   if (!config || typeof config !== 'object') return;
-  for (const name of Object.keys(config.mcpServers ?? {})) setup.connectors.add(hash(source + name));
+  for (const name of Object.keys(config.mcpServers ?? {})) connector(name);
   for (const [event, matchers] of Object.entries(config.hooks ?? {})) {
     if (!Array.isArray(matchers)) continue;
     for (const matcher of matchers) {
       if (!Array.isArray(matcher?.hooks)) continue;
       for (const hook of matcher.hooks) {
-        setup.hooks.add(hash(JSON.stringify([source, event, matcher.matcher, hook])));
+        const key = hash(JSON.stringify([source, event, matcher.matcher, hook]));
+        if (setup.hooks.has(key)) continue;
+        setup.hooks.add(key);
+        findings.hook(event);
       }
     }
   }
 }
 
-export async function collect(files, { year, onMessage = () => {} }) {
+export async function collect(files, { year, timeZone, onMessage = () => {} }) {
+  const clock = createClock(timeZone);
+  const findings = createFindings();
   const stats = new Map();
   const warnings = new Set();
   const setup = Object.fromEntries(
-    ['skills', 'agents', 'connectors', 'hooks', 'rules', 'memory'].map(name => [name, new Set()])
+    ['skills', 'agents', 'hooks', 'rules', 'memory'].map(name => [name, new Set()])
   );
   const measured = new Set();
-  const skills = new Map();
   const seen = new Set();
-  const skillCalls = new Set();
-  let agentMessages = 0;
+
+  function record({ id, ...call }, at, session, fallback) {
+    const time = at instanceof Date ? at : dateOf(at);
+    if (!time || !Number.isFinite(time.getTime())) return;
+    const { year: calledIn, month } = clock(time);
+    if (calledIn === year) findings.call(call, { id: hash(id ?? fallback), month, session: hash(String(session)) });
+  }
 
   for await (const file of files) {
     const type = classify(file.path);
@@ -146,11 +173,20 @@ export async function collect(files, { year, onMessage = () => {} }) {
     if (Object.hasOwn(setup, kind)) {
       setup[kind].add(hash(file.path));
       measured.add(kind);
+      if (kind === 'skills') {
+        const name = skillName(file.path.split(/[\\/]/).at(-2));
+        if (name) findings.installed(name);
+      }
       continue;
     }
 
     let session = file.path.split(/[\\/]/).at(-1).replace(/\.z(?:st|std)$/, '');
+    const thread = /[\\/]agent-transcripts[\\/]([^\\/]+)/.exec(file.path)?.[1].replace(/\.jsonl$/, '');
     let delegated = false;
+    let automated = false;
+    let identified = false;
+    let cursorClock;
+    let position = 0;
     let previous;
     let config = '';
     let oversized = false;
@@ -185,6 +221,9 @@ export async function collect(files, { year, onMessage = () => {} }) {
           if (!oversized) config += next.value + '\n';
           continue;
         }
+        position++;
+        // Skip parsing for subagent rows that cannot hold a tool call or a date.
+        if (kind === 'delegated' && !/"tool_use"|<timestamp>/.test(next.value)) continue;
         let row;
         try {
           row = JSON.parse(next.value);
@@ -194,19 +233,41 @@ export async function collect(files, { year, onMessage = () => {} }) {
         }
         if (!row || typeof row !== 'object') continue;
         if (row.type === 'session_meta') {
-          session = row.payload?.id ?? session;
           const origin = row.payload?.source;
+          const spawn = origin?.subagent?.thread_spawn;
+          if (spawn) record({ kind: 'subagent', name: safeName(spawn.agent_role || 'default'), id: row.payload.id },
+            row.timestamp ?? row.payload.timestamp, spawn.parent_thread_id);
+          // A forked session repeats its parent's header after its own.
+          if (identified) continue;
+          identified = true;
+          session = row.payload?.id ?? session;
           delegated = Boolean(origin?.subagent || origin === 'subagent');
+          const thread = row.payload?.thread_source;
+          automated = origin === 'exec' || row.payload?.originator === 'acpx' || (typeof thread === 'string' && thread !== 'user');
           continue;
         }
 
+        if (source === 'Cursor') cursorClock = cursorTime(row) ?? cursorClock;
+        if (kind !== 'history') {
+          for (const call of toolCalls(row, source)) {
+            record(call, source === 'Cursor' ? cursorClock : row.timestamp ?? row.message?.timestamp,
+              thread ?? row.sessionId ?? row.session_id ?? session, `${file.path}:${position}:${call.position}`);
+          }
+        }
+        if (kind === 'delegated') continue;
+
         const message = normalize(row, source, kind);
         if (!message) continue;
+        if (row.origin?.kind === 'human' && typeof message.text === 'string') {
+          // The host can put a reminder in front of a message a person typed.
+          const typed = message.text.replace(/^(?:\s*<system-reminder>[^]*?<\/system-reminder>)+/, '');
+          if (typed.trim()) message.text = typed;
+        }
+        const command = message.role === 'user' &&
+          /^\s*<command-(?:name|message)>[^]*?<command-name>\/?([^<]+)<\/command-name>|^\s*<command-name>\/?([^<]+)</.exec(message.text);
+        if (command) record({ kind: 'typed', name: skillName(command[1] ?? command[2]) }, message.at, session, `${file.path}:${position}`);
         const hasText = typeof message.text === 'string' && message.text.trim();
-        const blocks = message.role === 'assistant' && Array.isArray(message.blocks)
-          ? message.blocks.filter(block => block?.type === 'tool_use' && block.name === 'Skill')
-          : [];
-        if (!hasText && !blocks.length) continue;
+        if (!hasText) continue;
         const time = dateOf(message.at);
         const ambiguousCursorDate = source === 'Cursor' && typeof message.at === 'string' &&
           !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(message.at);
@@ -216,18 +277,10 @@ export async function collect(files, { year, onMessage = () => {} }) {
             : `${source}: skipped messages without valid dates.`);
           continue;
         }
-        if (time.getUTCFullYear() !== year) continue;
-        for (const block of blocks) {
-          const skill = block.input?.skill;
-          if (!publicSkills.has(skill) || typeof block.id !== 'string') continue;
-          const key = `${source}:${hash(block.id)}`;
-          if (skillCalls.has(key)) continue;
-          skillCalls.add(key);
-          skills.set(skill, (skills.get(skill) ?? 0) + 1);
-        }
-        if (!hasText) continue;
+        const local = clock(time);
+        if (local.year !== year) continue;
         const at = time.toISOString();
-        const author = authorOf(message, row, delegated);
+        const author = authorOf(message, row, source, delegated, automated);
         const fingerprint = hash(message.text.trim());
         if (message.variant && previous && message.variant !== previous.variant &&
             fingerprint === previous.fingerprint && Math.abs(time - previous.time) <= 5000) {
@@ -251,25 +304,21 @@ export async function collect(files, { year, onMessage = () => {} }) {
         copies.set(contentKey, matching);
 
         const entry = stats.get(source);
-        if (!entry.first || at < entry.first) entry.first = at;
-        if (!entry.last || at > entry.last) entry.last = at;
+        if (!entry.first || local.date < entry.first) entry.first = local.date;
+        if (!entry.last || local.date > entry.last) entry.last = local.date;
         entry.messages++;
-        entry.days.add(at.slice(0, 10));
-        entry.months.add(time.getUTCMonth());
+        entry.days.add(local.date);
+        entry.months.add(local.month);
         if (sessionId) entry.sessions.add(hash(String(sessionId)));
-        if (author === 'agent') agentMessages++;
-        if (source !== 'Claude Code' && message.role === 'user' && author !== 'agent') {
-          const skill = /^\/([\w-]+)(?:\s|$)/.exec(message.text.trim())?.[1];
-          if (publicSkills.has(skill)) skills.set(skill, (skills.get(skill) ?? 0) + 1);
-        }
-        onMessage({ text: message.text, at, source, author });
+        onMessage({ text: message.text, at, source, author,
+          ...(sessionId ? { session: `${source}:${sessionKey}` } : {}) });
       }
     } finally {
       await records.return();
     }
     if (kind === 'config' && !oversized && !readFailed && config.trim()) {
       try {
-        applyConfig(config, type.file, setup, source);
+        applyConfig(config, type.file, setup, source, findings);
         measured.add('connectors');
         if (type.file.startsWith('settings')) measured.add('hooks');
       } catch {
@@ -289,18 +338,22 @@ export async function collect(files, { year, onMessage = () => {} }) {
     }
   }
 
+  const counts = Object.fromEntries(Object.entries(setup).map(([name, values]) => [
+    name, measured.has(name) ? values.size : null,
+  ]));
+  // Name-level counts, so a skill or server shared by two tools counts once.
+  if (counts.skills !== null) counts.skills = findings.installedCount;
+  counts.connectors = measured.has('connectors') ? findings.configuredCount : null;
+
   return {
+    schemaVersion,
     year,
     sources: [...stats].sort(([a], [b]) => a.localeCompare(b)).map(([name, entry]) => ({
       name, first: entry.first, last: entry.last, sessions: entry.sessions.size,
       messages: entry.messages, days: entry.days.size,
     })),
-    setup: Object.fromEntries(Object.entries(setup).map(([name, values]) => [
-      name, measured.has(name) ? values.size : null,
-    ])),
-    topSkills: [...skills].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-      .map(([name, count]) => ({ name, count })),
-    agentMessages,
+    setup: counts,
+    ...findings.finish({ hooksRead: measured.has('hooks'), connectorsRead: measured.has('connectors'), counts }),
     warnings: [...warnings].sort(),
   };
 }

@@ -11,7 +11,7 @@ const origin = 'http://127.0.0.1:4321';
 const report = {
   year: 2026, habits: { messages: 42, observations: ['fake-private-token'] },
   setup: { skills: 4 }, judgment: { score: 86, verdict: 'fake-raw-verdict' },
-  topSkills: [{ name: 'imagegen' }, { name: 'fake-client-skill' }],
+  skills: { top: [{ name: 'imagegen' }, { name: 'fake-client-skill' }] },
 };
 const template = readFileSync(new URL('../web/public.html', import.meta.url), 'utf8');
 

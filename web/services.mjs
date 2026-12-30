@@ -1,3 +1,5 @@
+import { displayReport } from '../src/score/names.mjs';
+
 const skills = new Set([
   'imagegen', 'openai-docs', 'skill-creator', 'skill-installer', 'pdf',
   'spreadsheet', 'doc', 'playwright',
@@ -37,7 +39,7 @@ export function comparisonPayload(report) {
     year: report.year,
     messages: report.habits?.messages,
     scoreBand: integer(score, 0, 100) ? Math.min(4, Math.floor(score / 20)) : null,
-    skillIds: [...new Set((report.topSkills ?? []).map(({ name }) => name).filter((id) => skills.has(id)))].sort(),
+    skillIds: [...new Set((displayReport(report).skills?.top ?? []).map(({ name }) => name).filter((id) => skills.has(id)))].sort(),
   };
 }
 

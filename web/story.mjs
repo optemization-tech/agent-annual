@@ -1,3 +1,4 @@
+import { displayReport } from '../src/score/names.mjs';
 import { storyArt } from './story-art.mjs';
 
 const sections = ['The Setup', 'The Habits', 'Judgment Day', 'The Crew', 'The Annual'];
@@ -83,10 +84,18 @@ function hero(label, headline, caption) {
   return card;
 }
 
-function observations(title, lines) {
+function named(label, name, detail) {
+  const card = tile(label, 'aa-metric');
+  card.append(element('strong', 'aa-number aa-month', name ?? '—'));
+  if (name) card.append(element('p', '', detail));
+  return card;
+}
+
+function observations(title, lines, footnote) {
   const card = tile(title, 'aa-wide');
   for (const line of lines ?? []) card.append(element('p', '', line));
   if (!lines?.length) card.append(element('p', '', 'More history can help fill in this part of your Annual.'));
+  if (footnote) card.append(element('p', 'aa-muted', footnote));
   return card;
 }
 
@@ -116,7 +125,7 @@ function setup(report) {
 }
 
 function rhythm(hours) {
-  const card = tile('Messages by hour · UTC', 'aa-rhythm');
+  const card = tile('Messages by hour · local time', 'aa-rhythm');
   if (!hours?.some(value => value > 0)) {
     card.append(element('p', '', 'No hourly activity to plot.'));
     return card;
@@ -163,17 +172,18 @@ function judgment(report) {
       data.score == null ? 'Too few clear tone cues for a score.' : 'A playful score based only on matched messages.'),
     metric('Cue score out of 100', data.score, 'Unrated'), metric('Please cues', data.please),
     metric('Thanks cues', data.thanks), metric('Correction cues', data.corrections),
-    observations('Evidence coverage', data.observations),
+    observations('What the robots noticed', data.observations, data.coverage),
   ];
 }
 
 function crew(report, opened, remember) {
-  const pack = tile('Recognized public skill activity', 'aa-pack');
-  const skills = report.topSkills ?? [];
+  const pack = tile('Your most-used skills', 'aa-pack');
+  const skills = (report.skills?.top ?? []).slice(0, 5);
+  const connector = report.connectors?.top?.[0];
+  const subagent = report.subagents?.top?.[0];
   if (!skills.length) {
     pack.append(
-      element('p', '', 'No supported skill calls found.'),
-      element('p', '', 'Annual counts a limited list of public skills when their use appears in a supported history record. Your other skills may still have been used.'),
+      element('p', '', 'No skill use found in this history.'),
     );
   } else {
     const list = element('ol', 'aa-skills');
@@ -199,8 +209,8 @@ function crew(report, opened, remember) {
   }
   return [
     hero('The Crew', report.persona?.name || 'Meet your crew.', report.persona?.description),
-    metric('Agent messages observed', report.agentMessages),
-    metric('Recognized public skills', skills.length || null, 'No matches'),
+    named('Most-used connector', connector?.name, `${number(connector?.calls)} calls`),
+    named('Most-used subagent', subagent?.name, `${number(subagent?.runs)} runs`),
     pack,
   ];
 }
@@ -251,7 +261,7 @@ export function render(root, report, actions = {}) {
     const stamp = element('div', 'aa-stamp');
     stamp.append(element('span', '', `AGENT ANNUAL / ${report.year}`), element('span', '', `0${step + 1} / 05`));
     const grid = element('div', 'aa-grid');
-    const tiles = [setup, habits, judgment, crew, annual][step](report, opened, () => { opened = true; });
+    const tiles = [setup, habits, judgment, crew, annual][step](displayReport(report), opened, () => { opened = true; });
     const [left, right] = columns[step].map((indices, side) => {
       const rail = element('div', side ? 'aa-rail aa-right' : 'aa-rail aa-left');
       rail.append(...indices.map(index => tiles[index]));

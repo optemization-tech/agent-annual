@@ -18,8 +18,10 @@ export function classify(path) {
     Cursor: /^projects\/[^/]+\/agent-transcripts\/.*\.(?:jsonl|txt)$/,
   }[source];
   if (transcript.test(relative)) {
-    if (parts.includes('subagents') || file.startsWith('agent-')) return;
-    return { source, kind: file.endsWith('.txt') ? 'unsupported' : 'transcript',
+    // Subagent logs repeat the parent's brief, so they supply tool calls only.
+    const delegated = parts.slice(root).includes('subagents') || file.startsWith('agent-');
+    if (delegated && file.endsWith('.txt')) return;
+    return { source, kind: delegated ? 'delegated' : file.endsWith('.txt') ? 'unsupported' : 'transcript',
       compressed: /\.z(?:st|std)$/.test(file) };
   }
   if (/^skills\/.+\/SKILL\.md$/.test(relative)) return { source, kind: 'skills' };
