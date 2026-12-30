@@ -199,7 +199,10 @@ test('opening either consent dialog makes zero requests until explicit form subm
 
   const fetch = t.mock.method(globalThis, 'fetch', async () =>
     new Response(JSON.stringify({ comparison: null }), { status: 201 }));
-  const callbacks = createServices(report);
+  const live = { ...report, namesHidden: false };
+  const callbacks = createServices(live);
+  // The user can hide names after the report loads.
+  live.namesHidden = true;
   callbacks.compare();
   callbacks.publish();
   assert.equal(fetch.mock.callCount(), 0);
@@ -210,6 +213,6 @@ test('opening either consent dialog makes zero requests until explicit form subm
   assert.equal(fetch.mock.callCount(), 1);
   const [url, options] = fetch.mock.calls[0].arguments;
   assert.equal(url.href, endpoint + '?action=compare');
-  assert.deepEqual(JSON.parse(options.body), comparisonPayload(report));
+  assert.deepEqual(JSON.parse(options.body), { ...comparisonPayload(report), skillIds: [] });
   assert.match(options.headers['Annual-Removal-Key'], /^[A-Za-z0-9_-]{32}$/u);
 });

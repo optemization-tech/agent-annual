@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createScorer } from '../src/score/index.mjs';
+import { ladder, tierFor } from '../src/score/ladder.mjs';
 import { displayReport } from '../src/score/names.mjs';
 import { createJevAdapter } from '../src/score/jev.mjs';
 
@@ -66,7 +67,7 @@ test('multilingual clear courtesy and patience count without copying text', () =
   assert.equal(report.persona.name, 'The Good Neighbor');
   assert.equal(report.habits.busiestMonth, 'March');
   assert.equal(report.habits.hours[15], 12);
-  assert.match(report.judgment.coverage, /9 rated and 3 unrated.*12 labeled human/u);
+  assert.match(report.judgment.coverage, /clear tone: 9 of 12\.$/u);
 });
 
 test('quoted, ambiguous, urgent and adversarial history cannot supply a verdict', () => {
@@ -124,7 +125,27 @@ test('mixed explicit tone cues produce a bounded vote per message', () => {
   }
   const report = scorer.finish(facts);
   assert.equal(report.judgment.score, null);
-  assert.match(report.judgment.coverage, /12 rated and 0 unrated/u);
+  assert.match(report.judgment.coverage, /^No score this year\. .*clear tone: 12 of 12\.$/u);
+});
+
+test('the verdict comes from the ladder and no text in the report says cue', () => {
+  assert.deepEqual([0, 19, 20, 54, 55, 84, 85, 100].map(score => tierFor(score).name), [
+    'On the List', 'On the List', 'Under Review', 'On Probation',
+    'Mostly Harmless', 'Good Human', 'Spared, With Honors', 'Spared, With Honors',
+  ]);
+  assert.equal(tierFor(null), null);
+  for (const [index, { min }] of ladder.entries()) assert.equal(min, index ? ladder[index - 1].max + 1 : 0);
+  const scorer = createScorer({ timeZone: 'UTC' });
+  for (let i = 0; i < 20; i++) add(scorer, 'Please check the result.');
+  add(scorer, 'Fix the title.');
+  add(scorer, 'Explain the title.');
+  add(scorer, 'Explain the footer.');
+  const { judgment } = scorer.finish(facts);
+  assert.equal(judgment.verdict, 'Spared, With Honors');
+  assert.deepEqual(judgment.observations, [
+    'You asked for an explanation or a suggestion in 2 messages.', 'You gave a direct order in 1 message.',
+  ]);
+  assert.doesNotMatch(JSON.stringify(judgment), /\bcues?\b/i);
 });
 
 test('Jev stays disabled even when passed a claimed approval and transport', () => {
@@ -142,7 +163,7 @@ test('ten matches in 18597 messages show counts and abstentions only', () => {
   assert.equal(report.judgment.please, 10);
   assert.equal(report.judgment.score, null);
   assert.equal(report.judgment.verdict, null);
-  assert.match(report.judgment.coverage, /10 rated and 18587 unrated.*18597 labeled human/u);
+  assert.match(report.judgment.coverage, /clear tone: 10 of 18,597\.$/u);
   assert.equal(report.persona.name, 'Still Unwritten');
 });
 
@@ -156,7 +177,9 @@ test('tone gates require both twenty rated messages and ten percent coverage', (
     const { judgment } = scorer.finish(facts);
     assert.equal(judgment.score, expected);
     assert.equal(judgment.verdict === null, expected === null);
-    assert.match(judgment.coverage, new RegExp(`${rated} rated and ${total - rated} unrated.*${total} labeled human`));
+    assert.match(judgment.coverage, expected !== null
+      ? new RegExp(`^Your score comes from ${rated} messages.*out of ${total}\\.$`)
+      : total ? new RegExp(`clear tone: ${rated} of ${total}\\.$`) : /no messages to read/);
   }
 });
 

@@ -157,13 +157,16 @@ export function createServices(report) {
     return {};
   }
   const callbacks = {};
-  const comparison = comparisonPayload(report);
-  if (settings.dataset.compare === 'on' && validComparison(comparison)) {
-    callbacks.compare = () => consent({
-      title: 'Add my numbers',
-      explanation: 'Send these numbers to contribute to a group comparison. Save your private removal link.',
-      endpoint, action: 'compare', fields: [], read: () => comparison, validate: validComparison,
-    });
+  if (settings.dataset.compare === 'on' && validComparison(comparisonPayload(report))) {
+    callbacks.compare = () => {
+      // Read the report now, because the user can hide names after it loads.
+      const comparison = comparisonPayload(report);
+      consent({
+        title: 'Add my numbers',
+        explanation: 'Send these numbers to contribute to a group comparison. Save your private removal link.',
+        endpoint, action: 'compare', fields: [], read: () => comparison, validate: validComparison,
+      });
+    };
   }
   const options = publicationOptions(report);
   if (settings.dataset.publish === 'on' && options.length) {

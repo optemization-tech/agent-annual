@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { displayReport } from '../src/score/names.mjs';
+import { demo, demoForYear, long, sparse, unrated } from '../web/demo-data.mjs';
+import * as find from '../web/findings.mjs';
+
+const everything = report => JSON.stringify([
+  find.skillFindings(report.skills), find.connectorFindings(report.connectors), find.subagentFindings(report.subagents),
+  find.setupFindings(report), find.toolYear(report.sources, report.year), find.lengthTrend(report.habits.messageLength),
+  find.verdictFindings(report.judgment), find.manners(report.judgment, report.habits.messages),
+  find.crewNotes(report.skills.top), find.highlights(report),
+]);
+
+test('setup leaves out dropped metrics and explains hook events', () => {
+  assert.deepEqual(find.setupFindings(demo).map(({ label, value }) => [label, value]),
+    [['Hooks', '3 moments'], ['Rules', 'September'], ['Memory', 'November']]);
+  assert.match(find.setupFindings(demo)[0].text, /after a tool runs/);
+  assert.deepEqual(find.setupFindings(long).map(({ label }) => label), ['Hooks', 'Memory']);
+  assert.deepEqual(find.setupFindings(sparse), []);
+  const tied = { hooks: { events: ['Stop', 'SessionStart'], topEvent: null, drop: false } };
+  assert.equal(find.setupFindings(tied)[0].text, 'Points in a session where your hooks step in.');
+});
+
+test('a connector share counts unnamed calls, and unnamed calls block the claim on the Annual', () => {
+  const connectors = { top: [{ name: 'github', calls: 60 }, { name: 'notes', calls: 20 }], unnamedCalls: 120, unnamedServers: 1 };
+  const found = find.connectorFindings(connectors);
+  assert.equal(found.share, '30%');
+  assert.equal(found.caveat, '120 more calls went to a server with no name.');
+  assert.ok(!find.highlights({ connectors }).some(({ text }) => text.includes('connector')));
+  assert.equal(find.percent(1999, 2000), 'over 99%');
+  assert.equal(find.percent(5, 5), 'all');
+});
+
+test('tool timelines stay inside the year and describe the pace', () => {
+  const { rows, headline } = find.toolYear([
+    { name: 'Codex', first: '2026-01-01', last: '2026-12-31', days: 365 },
+    { name: 'Cursor', first: '2026-12-31', last: '2026-12-31', days: 1 },
+  ], 2026);
+  assert.deepEqual([rows[0].left, rows[0].width, rows[0].pace], [0, 100, 'every day']);
+  assert.ok(rows[1].left + rows[1].width <= 100.001);
+  assert.equal(rows[1].dates, 'Dec 31');
+  assert.equal(headline, 'Codex was your regular.');
+});
+
+test('message length trend ignores thin months and does not force a story', () => {
+  const months = (...entries) => entries.map(([month, messages, avgWords]) => ({ month: `2026-${month}`, messages, avgWords }));
+  assert.equal(find.lengthTrend(months(['01', 3, 400], ['02', 80, 20], ['03', 90, 21])).headline,
+    'Your messages kept a steady length.');
+  assert.match(find.lengthTrend(months(['02', 80, 30], ['03', 90, 12])).headline, /shrank/);
+  assert.equal(find.lengthTrend(months(['02', 80, 30])), null);
+});
+
+test('the ladder has a place only with a score', () => {
+  assert.equal(find.verdictFindings(demo.judgment).tier.name, demo.judgment.verdict);
+  const none = find.verdictFindings(unrated.judgment);
+  assert.equal(none.tier, null);
+  assert.match(none.reason, /^No score this year\./);
+  assert.equal(none.rungs[0].max, 100);
+});
+
+test('the Annual picks four to six findings, and none without history', () => {
+  for (const report of [demo, unrated, long]) assert.equal(find.highlights(report).length, 6);
+  assert.deepEqual(find.highlights(sparse), []);
+  assert.deepEqual(find.highlights({}), []);
+  assert.equal(find.highlights(demo)[0].value, 'Spared, With Honors');
+});
+
+test('hidden names leave no real name in any finding', () => {
+  const hidden = everything(displayReport({ ...demo, namesHidden: true }));
+  for (const { name } of [...demo.skills.top, ...demo.connectors.top, ...demo.subagents.top]) {
+    assert.ok(!hidden.includes(`"${name}"`) && !hidden.includes(`${name} `), name);
+  }
+  assert.match(hidden, /Skill 1/);
+  assert.match(everything(demo), /release-notes/);
+});
+
+test('sample reports use schema version 2, plain copy and the selected year', () => {
+  for (const report of [demo, sparse, long, unrated]) {
+    assert.equal(report.schemaVersion, 2);
+    assert.doesNotMatch(everything(report), /\bcues?\b|undefined|NaN|!/i);
+  }
+  assert.equal(find.toolYear(demoForYear(2025).sources, 2025).rows[0].left, find.toolYear(demo.sources, 2026).rows[0].left);
+});

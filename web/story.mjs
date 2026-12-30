@@ -1,29 +1,32 @@
 import { displayReport } from '../src/score/names.mjs';
+import * as find from './findings.mjs';
+import { openPack } from './pack.mjs';
 import { storyArt } from './story-art.mjs';
 
+const { number, count, shorten } = find;
 const sections = ['The Setup', 'The Habits', 'Judgment Day', 'The Crew', 'The Annual'];
-const setupLabels = {
-  skills: 'Skills', agents: 'Subagents', connectors: 'Connectors',
-  hooks: 'Hooks', rules: 'Rules', memory: 'Memory notes',
-};
-const formatNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
-const formatDate = new Intl.DateTimeFormat('en', {
-  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
-});
+const PACK_SIZE = 10;
+const anonymizeKey = 'agent-annual:anonymize-names';
+
+function savedAnonymize() {
+  try {
+    return localStorage.getItem(anonymizeKey);
+  } catch {
+    return null;
+  }
+}
+
+function saveAnonymize(on) {
+  try {
+    localStorage.setItem(anonymizeKey, on ? 'on' : 'off');
+  } catch { /* The choice still holds until the page closes. */ }
+}
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text != null) node.textContent = text;
   return node;
-}
-
-function number(value) {
-  return Number.isFinite(value) ? formatNumber.format(value) : '—';
-}
-
-function date(value) {
-  return value && Number.isFinite(Date.parse(value)) ? formatDate.format(new Date(value)) : 'Unknown';
 }
 
 function button(label, run, className = '') {
@@ -33,17 +36,100 @@ function button(label, run, className = '') {
   return control;
 }
 
-function tile(label, className = '') {
+// Every tile has a label and one sentence that says something about the user.
+function tile(label, finding, className = '') {
   const card = element('section', 'aa-tile ' + className);
   card.append(element('h2', 'aa-label', label));
+  if (finding) card.append(element('p', 'aa-finding', finding));
   return card;
 }
 
-function metric(label, value, missing) {
-  const card = tile(label, 'aa-metric');
-  const placeholder = !Number.isFinite(value) && missing;
-  card.append(element('strong', placeholder ? 'aa-number aa-unrated' : 'aa-number', placeholder || number(value)));
+function fact(label, value, text) {
+  const card = tile(label, null, 'aa-fact');
+  const size = value.length > 13 ? ' aa-long' : '';
+  card.append(element('strong', 'aa-big' + size, value), element('p', 'aa-note', text));
   return card;
+}
+
+function pair(...tiles) {
+  const group = element('div', 'aa-pair');
+  group.append(...tiles);
+  return group;
+}
+
+function ranking(entries, key, unit) {
+  const list = element('ol', 'aa-ranking');
+  const top = entries[0]?.[key];
+  for (const entry of entries) {
+    const row = element('li');
+    const name = element('strong', '', shorten(entry.name));
+    name.title = entry.name;
+    const bar = element('span', 'aa-share');
+    bar.style.setProperty('--width', `${100 * entry[key] / top}%`);
+    row.append(name, element('span', 'aa-count', count(entry[key], unit)), bar);
+    list.append(row);
+  }
+  return list;
+}
+
+function footnote([value, text]) {
+  const line = element('p', 'aa-footnote');
+  line.append(element('strong', '', value), ` ${text}`);
+  return line;
+}
+
+// One scrubber for every column chart: hover, drag a finger, or use arrow keys.
+function columns({ label, values, describe, ticks, className = '' }) {
+  const peak = Math.max(...values);
+  const home = values.indexOf(peak);
+  const readout = element('p', 'aa-readout');
+  const chart = element('div', 'aa-chart');
+  chart.tabIndex = 0;
+  chart.setAttribute('role', 'slider');
+  chart.setAttribute('aria-label', label);
+  chart.setAttribute('aria-valuemin', 0);
+  chart.setAttribute('aria-valuemax', values.length - 1);
+  const bars = values.map((value, index) => {
+    const bar = element('span', 'aa-bar');
+    bar.style.setProperty('--height', `${100 * value / peak}%`);
+    bar.style.setProperty('--delay', `${index * 13}ms`);
+    chart.append(bar);
+    return bar;
+  });
+  let selected;
+  function select(index) {
+    bars[selected]?.classList.remove('aa-selected');
+    selected = Math.max(0, Math.min(values.length - 1, index));
+    bars[selected].classList.add('aa-selected');
+    readout.textContent = describe(selected);
+    chart.setAttribute('aria-valuenow', selected);
+    chart.setAttribute('aria-valuetext', readout.textContent);
+  }
+  function point(event) {
+    const { left, width } = chart.getBoundingClientRect();
+    select(Math.floor(values.length * (event.clientX - left) / width));
+  }
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') select(home); });
+  chart.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const next = {
+      ArrowLeft: selected - 1, ArrowDown: selected - 1, ArrowRight: selected + 1, ArrowUp: selected + 1,
+      Home: 0, End: values.length - 1,
+    }[event.key];
+    if (next === undefined) return;
+    // The shell uses the same arrows to change chapters.
+    event.preventDefault();
+    select(next);
+  });
+  select(home);
+  const axis = element('div', 'aa-axis');
+  axis.setAttribute('aria-hidden', 'true');
+  axis.append(...ticks.map(text => element('span', '', text)));
+  const plot = element('div', 'aa-plot ' + className);
+  plot.append(readout, chart, axis);
+  return plot;
 }
 
 function art(index) {
@@ -84,159 +170,268 @@ function hero(label, headline, caption) {
   return card;
 }
 
-function named(label, name, detail) {
-  const card = tile(label, 'aa-metric');
-  card.append(element('strong', 'aa-number aa-month', name ?? '—'));
-  if (name) card.append(element('p', '', detail));
-  return card;
-}
-
-function observations(title, lines, footnote) {
-  const card = tile(title, 'aa-wide');
-  for (const line of lines ?? []) card.append(element('p', '', line));
-  if (!lines?.length) card.append(element('p', '', 'More history can help fill in this part of your Annual.'));
-  if (footnote) card.append(element('p', 'aa-muted', footnote));
-  return card;
-}
-
 function setup(report) {
   const sources = report.sources ?? [];
-  const card = tile('History coverage', 'aa-coverage');
-  if (!sources.length) card.append(element('p', '', 'No dated history in this report.'));
-  for (const source of sources) {
-    const row = element('div', 'aa-source');
-    row.append(
-      element('strong', '', source.name),
-      element('span', '', `${date(source.first)} – ${date(source.last)}`),
-      element('span', 'aa-days', `${number(source.days)} active days · ${number(source.sessions)} sessions`),
-    );
-    card.append(row);
-  }
-  if (sources.length) card.append(element('p', 'aa-muted', 'Dates show the first and last records found. History can have gaps.'));
-  const warnings = report.warnings ?? [];
-  // The coverage caveat goes in exports. Import diagnostics stay with the entry flow.
-  if (warnings.length) card.append(element('p', 'aa-muted', 'The import reported limited coverage.'));
-  return [
-    hero('The Setup', sources.length === 1 ? 'One tool.\nYour workbench.' : sources.length ?
-      `${number(sources.length)} tools.\nOne workbench.` : 'Your agent\nworkbench.', 'This is just for you.'),
-    ...Object.entries(setupLabels).map(([key, label]) => metric(label, report.setup?.[key])),
-    card,
-  ];
-}
+  const skills = find.skillFindings(report.skills);
+  const connectors = find.connectorFindings(report.connectors);
+  const subagents = find.subagentFindings(report.subagents);
+  const { rows, headline } = find.toolYear(sources, report.year);
 
-function rhythm(hours) {
-  const card = tile('Messages by hour · local time', 'aa-rhythm');
-  if (!hours?.some(value => value > 0)) {
-    card.append(element('p', '', 'No hourly activity to plot.'));
-    return card;
+  const skillTile = tile('Top skills', skills.top.length ? `${shorten(skills.top[0].name)} was your go-to.`
+    : 'No skill use found in this history.');
+  if (skills.top.length) skillTile.append(ranking(skills.top.slice(0, 3), 'count', 'use'));
+  if (skills.note) skillTile.append(footnote(skills.note));
+
+  const connectorTile = tile('Top connectors', !connectors.top.length ? 'No connector calls found in this history.'
+    : connectors.share ? `${shorten(connectors.top[0].name)} took ${connectors.share} of your connector calls.`
+      : `${shorten(connectors.top[0].name)} was your only connector.`);
+  if (connectors.top.length) connectorTile.append(ranking(connectors.top.slice(0, 3), 'calls', 'call'));
+  if (connectors.caveat) connectorTile.append(element('p', 'aa-footnote', connectors.caveat));
+  else if (connectors.note) connectorTile.append(footnote(connectors.note));
+
+  const history = tile('Your year, tool by tool', headline, 'aa-history');
+  if (rows.length) {
+    const list = element('ol', 'aa-timeline');
+    for (const row of rows) {
+      const item = element('li');
+      const track = element('span', 'aa-track');
+      const span = element('span', 'aa-span');
+      span.style.left = `${row.left}%`;
+      span.style.width = `${row.width}%`;
+      track.append(span);
+      item.append(
+        element('strong', '', shorten(row.name)),
+        element('span', 'aa-count', count(row.days, 'active day')),
+        track,
+        element('span', 'aa-dates', [row.dates, row.pace].filter(Boolean).join(' · ')),
+      );
+      list.append(item);
+    }
+    const axis = element('div', 'aa-axis aa-months');
+    axis.setAttribute('aria-hidden', 'true');
+    axis.append(...find.months.map(month => element('span', '', month[0])));
+    history.append(list, axis);
   }
-  const peak = Math.max(...hours);
-  const peakHour = hours.indexOf(peak);
-  const hourText = (hour, count) => `${String(hour).padStart(2, '0')}:00 · ${number(count)} messages`;
-  const selected = element('p', 'aa-chart-readout', hourText(peakHour, peak));
-  const chart = element('div', 'aa-chart');
-  chart.setAttribute('role', 'img');
-  chart.setAttribute('aria-label', hours.map((count, hour) => hourText(hour, count)).join('; '));
-  hours.forEach((value, hour) => {
-    const column = element('span', 'aa-column');
-    const bar = element('span', 'aa-bar');
-    bar.style.setProperty('--height', `${100 * value / peak}%`);
-    bar.style.setProperty('--delay', `${hour * 13}ms`);
-    if (hour === peakHour) bar.classList.add('aa-peak');
-    column.addEventListener('pointerenter', () => { selected.textContent = hourText(hour, value); });
-    column.append(bar);
-    chart.append(column);
-  });
-  chart.addEventListener('pointerleave', () => { selected.textContent = hourText(peakHour, peak); });
-  const axis = element('div', 'aa-axis');
-  axis.append(...['00', '06', '12', '18', '23'].map(label => element('span', '', label)));
-  card.append(selected, chart, axis);
-  return card;
+  // The coverage caveat goes in exports. Import diagnostics stay with the entry flow.
+  history.append(report.warnings?.length ? element('p', 'aa-muted', 'The import reported limited coverage.')
+    : element('p', 'aa-muted aa-optional', 'Bars run from the first to the last record found.'));
+
+  const facts = find.setupFindings(report).map(({ label, value, text }) => fact(label, value, text));
+  if (subagents.record) {
+    facts.unshift(fact('Subagents', number(subagents.record), `Your most in one session. ${subagents.usual ?? ''}`.trim()));
+  }
+  return {
+    hero: hero('The Setup', sources.length === 1 ? 'One tool.\nYour workbench.' : sources.length ?
+      `${number(sources.length)} tools.\nOne workbench.` : 'Your agent\nworkbench.', 'This is just for you.'),
+    left: [skillTile, connectorTile],
+    right: [history, ...(facts.length ? [pair(...facts)] : [])],
+  };
 }
 
 function habits(report) {
   const data = report.habits ?? {};
-  const month = tile('Busiest month', 'aa-metric');
-  month.append(element('strong', 'aa-number aa-month', data.busiestMonth ?? '—'));
-  return [
-    hero('The Habits', 'You had\na rhythm.', 'A look at when and how you worked with your agents.'),
-    metric('Your messages', data.messages), metric('Words per message', data.avgWords), month,
-    rhythm(data.hours), observations('What stood out', data.observations),
-  ];
+  const trend = find.lengthTrend(data.messageLength);
+  const active = data.messages > 0;
+
+  const length = tile('Message length', trend?.headline ?? 'Too few months to see a trend.', 'aa-chart-tile');
+  if (trend) {
+    const words = find.byMonth(data.messageLength, 'avgWords');
+    length.append(element('p', 'aa-note', trend.detail), columns({
+      label: 'Average words per message, by month', values: words,
+      describe: index => `${find.months[index]} · ${words[index] ? count(words[index], 'word') : 'no messages'}`,
+      ticks: find.months.map(month => month[0]), className: 'aa-by-month',
+    }));
+  }
+
+  const facts = [];
+  const { longestStreak: streak, longestSession: session } = data;
+  if (streak?.days > 1) {
+    facts.push(fact('Longest streak', count(streak.days, 'day'), `In a row, from ${find.day(streak.first)} to ${find.day(streak.last)}.`));
+  }
+  if (session?.minutes > 0) {
+    facts.push(fact('Longest session', find.duration(session.minutes),
+      `${count(session.messages, 'message')} on ${find.day(session.date)}, with no break over an hour.`));
+  }
+
+  const hours = tile('Time of day', !active ? 'No hours to plot yet.' : data.busiestHour == null
+    ? 'No single hour stood out.' : `${find.hourName(data.busiestHour)} was your peak hour.`, 'aa-chart-tile');
+  if (data.hours?.some(value => value > 0)) {
+    hours.append(columns({
+      label: 'Messages by hour, local time', values: data.hours,
+      describe: hour => `${find.hourName(hour)} · ${count(data.hours[hour], 'message')}`,
+      ticks: ['12 AM', '6 AM', '12 PM', '6 PM', '11 PM'],
+    }));
+  }
+  const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const week = tile('Day of the week', !active ? 'No days to plot yet.' : data.busiestWeekday
+    ? `${data.busiestWeekday} was your busiest day.` : 'No single day stood out.', 'aa-chart-tile');
+  if (data.weekdays?.some(value => value > 0)) {
+    week.append(columns({
+      label: 'Messages by weekday, local time', values: data.weekdays,
+      describe: index => `${names[index]} · ${count(data.weekdays[index], 'message')}`,
+      ticks: names.map(name => name.slice(0, 3)), className: 'aa-by-week',
+    }));
+  }
+  return {
+    hero: hero('The Habits', data.busiestWeekday ? `${data.busiestWeekday} was\nyour day.` : 'You had\na rhythm.',
+      !active ? 'More history can help fill in this chapter.' : data.busiestMonth
+        ? `You sent ${count(data.messages, 'message')} this year. ${data.busiestMonth} was the busiest month.`
+        : `You sent ${count(data.messages, 'message')} this year.`),
+    left: [length, ...(facts.length ? [pair(...facts)] : [])],
+    right: [hours, week],
+  };
+}
+
+function ladderTile(judgment) {
+  const { tier, rungs, reason } = find.verdictFindings(judgment);
+  const card = tile('The ladder', reason ?? `You are on the ${tier === rungs[0] ? 'top rung' : `rung for ${tier.min} to ${tier.max}`}.`, 'aa-ladder-tile');
+  const list = element('ol', 'aa-ladder');
+  for (const rung of rungs) {
+    const item = element('li');
+    item.append(element('strong', '', rung.name), element('span', 'aa-range', `${rung.min}–${rung.max}`),
+      element('span', 'aa-line', rung.line));
+    if (rung === tier) {
+      item.setAttribute('aria-current', 'true');
+      item.querySelector('.aa-range').textContent = `You · ${number(judgment.score)}`;
+    }
+    list.append(item);
+  }
+  card.append(list);
+  return card;
 }
 
 function judgment(report) {
   const data = report.judgment ?? {};
-  return [
-    hero('Judgment Day', data.score == null ? 'No verdict yet.' : data.verdict || 'Your verdict',
-      data.score == null ? 'Too few clear tone cues for a score.' : 'A playful score based only on matched messages.'),
-    metric('Cue score out of 100', data.score, 'Unrated'), metric('Please cues', data.please),
-    metric('Thanks cues', data.thanks), metric('Correction cues', data.corrections),
-    observations('What the robots noticed', data.observations, data.coverage),
-  ];
+  const { tier } = find.verdictFindings(data);
+  const { headline, corrections } = find.manners(data, report.habits?.messages);
+
+  const words = tile('Your manners', headline);
+  const said = [{ name: 'Thank you', count: data.thanks ?? 0 }, { name: 'Please', count: data.please ?? 0 }]
+    .sort((a, b) => b.count - a.count);
+  if (said[0].count) words.append(ranking(said, 'count', 'message'));
+
+  const record = tile('On the record', data.observations?.length ? null : 'Nothing else stood out.', 'aa-record');
+  for (const line of (data.observations ?? []).slice(0, 3)) record.append(element('p', 'aa-line', line));
+  record.append(element('p', 'aa-muted', [
+    tier && data.coverage, 'Counts use clear phrases only, so the real numbers can be higher.',
+  ].filter(Boolean).join(' ')));
+  return {
+    hero: hero('Judgment Day', tier?.name ?? 'No verdict yet.',
+      tier?.line ?? 'These are the verdicts the robots can give.'),
+    left: [ladderTile(data)],
+    right: [words, corrections ? fact('Corrections', corrections.value, corrections.text)
+      : fact('Corrections', 'None', 'No clear sign that you told an agent it was wrong.'), record],
+  };
+}
+
+function skillCard(skill, index) {
+  const card = element('li', index ? 'aa-card' : 'aa-card aa-first');
+  card.style.setProperty('--tilt', `${[-1.4, 1.1, -0.7, 1.5, -1.1][index % 5]}deg`);
+  const name = element('strong', '', shorten(skill.name, 24));
+  name.title = skill.name;
+  if (name.textContent.length > 13) name.className = 'aa-long';
+  const face = element('div', 'aa-face');
+  face.append(element('span', 'aa-rank', `No. ${index + 1}`), name,
+    element('span', 'aa-count', count(skill.count, 'use')), element('span', 'aa-season', find.season(skill)));
+  const back = element('span', 'aa-back', '✳');
+  back.setAttribute('aria-hidden', 'true');
+  card.append(face, back);
+  return card;
+}
+
+function packTile(skills, opened, remember) {
+  const top = skills?.top ?? [];
+  const shown = top.slice(0, PACK_SIZE);
+  if (!shown.length) return tile('Your skill pack', 'No skill use found in this history.', 'aa-stage');
+  const leader = `${shorten(top[0].name)} led the pack.`;
+  const card = tile('Your skill pack', opened ? leader : shown.length === 1 ? 'One skill did the work.'
+    : `Your top ${shown.length} skills are in here.`, 'aa-stage');
+  const table = element('div', 'aa-table');
+  const list = element('ol', 'aa-cards');
+  list.setAttribute('aria-label', 'Your most-used skills');
+  list.style.setProperty('--across', shown.length <= 4 ? shown.length : Math.ceil(shown.length / 2));
+  list.append(...shown.map(skillCard));
+  const more = top.length - shown.length;
+  const rest = element('p', 'aa-footnote', more > 0 ? `And ${count(more, 'more skill')} on the bench.` : '');
+  table.append(list);
+  card.append(table, rest);
+  if (opened) return card;
+
+  table.classList.add('aa-sealed');
+  rest.style.visibility = 'hidden';
+  const seal = element('button', 'aa-seal');
+  seal.type = 'button';
+  const pack = element('span', 'aa-pack');
+  pack.append(element('span', 'aa-slot'), element('span', 'aa-wrap'), element('span', 'aa-tear'));
+  pack.querySelector('.aa-wrap').append(element('span', 'aa-emblem', '✳'), element('span', 'aa-pack-name', 'Skill pack'),
+    element('span', 'aa-pack-count', count(shown.length, 'card')));
+  seal.append(pack, element('span', 'aa-invite', 'Open your pack'));
+  const glow = element('span', 'aa-glow');
+  table.append(glow, seal);
+  openPack({ table, seal, glow, list, onStart: remember, onDone: () => {
+    card.querySelector('.aa-finding').textContent = leader;
+    rest.style.visibility = '';
+  } });
+  return card;
 }
 
 function crew(report, opened, remember) {
-  const pack = tile('Your most-used skills', 'aa-pack');
-  const skills = (report.skills?.top ?? []).slice(0, 5);
-  const connector = report.connectors?.top?.[0];
-  const subagent = report.subagents?.top?.[0];
-  if (!skills.length) {
-    pack.append(
-      element('p', '', 'No skill use found in this history.'),
-    );
-  } else {
-    const list = element('ol', 'aa-skills');
-    list.hidden = !opened;
-    for (const [index, skill] of skills.entries()) {
-      const item = element('li');
-      item.style.setProperty('--delay', `${index * 55}ms`);
-      item.append(element('strong', '', skill.name), element('span', '', `${number(skill.count)} uses`));
-      list.append(item);
-    }
-    const seal = button('Open your pack', () => {
-      remember();
-      seal.hidden = true;
-      list.hidden = false;
-      list.tabIndex = -1;
-      list.focus({ preventScroll: true });
-    }, 'aa-pack-button');
-    seal.hidden = opened;
-    const foil = element('span', 'aa-foil', '✳');
-    foil.setAttribute('aria-hidden', 'true');
-    seal.prepend(foil);
-    pack.append(seal, list);
-  }
-  return [
-    hero('The Crew', report.persona?.name || 'Meet your crew.', report.persona?.description),
-    named('Most-used connector', connector?.name, `${number(connector?.calls)} calls`),
-    named('Most-used subagent', subagent?.name, `${number(subagent?.runs)} runs`),
-    pack,
-  ];
+  const subagents = find.subagentFindings(report.subagents);
+  const roster = tile('Your subagents', subagents.lead ?? 'No subagent runs found in this history.', 'aa-roster');
+  if (subagents.top.length) roster.append(ranking(subagents.top.slice(0, 4), 'runs', 'run'));
+  const notes = find.crewNotes(report.skills?.top).map(({ label, name, text }) => fact(label, shorten(name), text));
+  return {
+    hero: hero('The Crew', report.persona?.name || 'Meet your crew.', report.persona?.description),
+    left: notes.length ? [pair(...notes)] : [],
+    right: [packTile(report.skills, opened, remember), roster],
+  };
 }
 
+// The share card. It has its own layout, and exports keep its shape.
 function annual(report) {
-  const sources = report.sources ?? [];
-  const totalSessions = sources.length && sources.every(source => Number.isFinite(source.sessions))
-    ? sources.reduce((total, source) => total + source.sessions, 0)
-    : null;
-  return [
-    hero('The Annual', `Your ${report.year}\nAgent Annual.`, report.persona?.name || 'A year in the company of agents.'),
-    metric('Your messages', report.habits?.messages), metric('Skills in setup', report.setup?.skills),
-    metric('Tools with history', report.sources?.length), metric('Recorded sessions', totalSessions),
-  ];
+  const named = report.persona?.name && report.persona.name !== 'Still Unwritten';
+  const cover = hero('The Annual', named ? report.persona.name : 'Your year\nwith agents.',
+    named ? report.persona.description : null);
+  cover.querySelector('.aa-label').textContent = `Your ${report.year} Agent Annual`;
+
+  const found = find.highlights(report);
+  const board = element('div', 'aa-board');
+  board.dataset.found = found.length;
+  const seen = new Set();
+  found.forEach(({ chapter, value, text }, index) => {
+    const card = element('section', index < 2 ? 'aa-tile aa-highlight aa-feature' : 'aa-tile aa-highlight');
+    card.dataset.chapter = chapter;
+    if (index < 2 && !seen.has(chapter)) {
+      const object = element('img', 'aa-charm');
+      object.src = storyArt[chapter];
+      object.alt = '';
+      card.append(object);
+    }
+    seen.add(chapter);
+    card.append(element('strong', value.length > 13 ? 'aa-big aa-long' : 'aa-big', value), element('p', 'aa-note', text));
+    board.append(card);
+  });
+  if (!found.length) board.append(tile('Your highlights', 'More history can help fill in this page.'));
+
+  const monthly = find.byMonth(report.habits?.messageLength, 'messages');
+  if (monthly.some(value => value > 0)) {
+    const year = tile('Your year', report.habits.busiestMonth ? `${report.habits.busiestMonth} was your biggest month.`
+      : 'Your messages, month by month.', 'aa-chart-tile aa-year');
+    year.append(columns({
+      label: 'Messages by month', values: monthly,
+      describe: index => `${find.months[index]} · ${count(monthly[index], 'message')}`,
+      ticks: find.months.map(month => month.slice(0, 3)), className: 'aa-by-month',
+    }));
+    board.append(year);
+  }
+  return { hero: cover, left: [], right: [board] };
 }
 
 export function render(root, report, actions = {}) {
   let step = 0;
   let opened = false;
-  const columns = [
-    [[1, 2, 3, 4, 5, 6], [7]],
-    [[1, 2, 3], [4, 5]],
-    [[1, 5], [2, 3, 4]],
-    [[1, 2], [3]],
-    [[1, 2], [3, 4]],
-  ];
+  const saved = savedAnonymize();
+  if (saved) report.namesHidden = saved === 'on';
   const shell = element('div', 'aa-shell');
   shell.tabIndex = -1;
   root.replaceChildren(shell);
@@ -244,6 +439,7 @@ export function render(root, report, actions = {}) {
   function show(focus = false) {
     const name = sections[step];
     shell.dataset.step = step;
+    shell.classList.remove('aa-still');
     const header = element('header', 'aa-header');
     const brand = element('div', 'aa-brand');
     brand.append(element('span', 'aa-mark', '✳'), element('span', '', 'Agent Annual'));
@@ -254,20 +450,22 @@ export function render(root, report, actions = {}) {
       header.append(note);
     }
     if (actions.showImportNotes) header.append(button('Import notes', actions.showImportNotes, 'aa-import-button'));
-    header.append(element('span', 'aa-edition', actions.sample ? `FICTIONAL SAMPLE / ${report.year}` : `${report.year} EDITION`));
+    header.append(element('span', 'aa-edition', `${report.year} EDITION`));
 
-    const screen = element('main', 'aa-screen');
+    const screen = element('main', step === sections.length - 1 ? 'aa-screen aa-share-card' : 'aa-screen');
     screen.setAttribute('aria-label', name);
     const stamp = element('div', 'aa-stamp');
-    stamp.append(element('span', '', `AGENT ANNUAL / ${report.year}`), element('span', '', `0${step + 1} / 05`));
+    stamp.append(element('span', '', `✳ AGENT ANNUAL / ${report.year}${actions.sample ? ' / FICTIONAL SAMPLE' : ''}`),
+      element('span', '', step === sections.length - 1 ? '' : `0${step + 1} / 05`));
     const grid = element('div', 'aa-grid');
-    const tiles = [setup, habits, judgment, crew, annual][step](displayReport(report), opened, () => { opened = true; });
-    const [left, right] = columns[step].map((indices, side) => {
-      const rail = element('div', side ? 'aa-rail aa-right' : 'aa-rail aa-left');
-      rail.append(...indices.map(index => tiles[index]));
-      return rail;
-    });
-    grid.append(tiles[0], left, right);
+    const chapter = [setup, habits, judgment, crew, annual][step](displayReport(report), opened, () => { opened = true; });
+    grid.append(chapter.hero);
+    for (const side of ['left', 'right']) {
+      if (!chapter[side].length) continue;
+      const rail = element('div', `aa-rail aa-${side}`);
+      rail.append(...chapter[side]);
+      grid.append(rail);
+    }
     screen.append(stamp, grid);
 
     const footer = element('footer', 'aa-footer');
@@ -299,9 +497,23 @@ export function render(root, report, actions = {}) {
       });
       receiver.append(control);
     }
+    const anonymize = element('label', 'aa-switch');
+    const toggle = element('input');
+    toggle.type = 'checkbox';
+    toggle.setAttribute('role', 'switch');
+    toggle.checked = Boolean(report.namesHidden);
+    toggle.addEventListener('change', () => {
+      report.namesHidden = toggle.checked;
+      saveAnonymize(toggle.checked);
+      show();
+      shell.classList.add('aa-still');
+      shell.querySelector('.aa-switch input').focus();
+    });
+    anonymize.append(toggle, 'Anonymize names');
     addAction('copy', 'Copy as image', exports, [screen]);
     addAction('download', 'Download image', exports, [screen]);
     addAction('wallpaper', 'Download wallpaper', exports, [screen]);
+    exports.append(anonymize);
     if (step === sections.length - 1) {
       addAction('compare', 'Add my numbers', exports);
       addAction('publish', 'Make my page', exports);

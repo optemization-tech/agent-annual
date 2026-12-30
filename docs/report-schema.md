@@ -34,7 +34,9 @@ the time zone of the device. All values cover the selected year only.
 | `habits.longestSession` | Longest stretch in one session with no gap over 60 minutes between the user's messages | `{ minutes: 262, messages: 74, date: '2026-10-14' }` |
 | `habits.longestMessageWords` | Words in the longest message, with pasted text | `2140` |
 | `habits.messageLength[]` | Average message length by month | `{ month: '2026-05', messages: 912, avgWords: 21.1 }` |
-| `judgment.coverage` | Footnote text, not a tile | `'40 rated and 9 unrated messages…'` |
+| `judgment.score`, `verdict` | Score from 0 to 100 and the name of its tier in `src/score/ladder.mjs`. Both are `null` with fewer than 20 clear messages, or when those are under 10% of all messages | `87`, `'Spared, With Honors'` |
+| `judgment.observations[]` | Sentences about clear phrases, most common first | `'You gave a direct order in 38 messages.'` |
+| `judgment.coverage` | Where the score comes from, or why there is none | `'Your score comes from 40 messages with a clear tone, out of 49.'` |
 
 Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
 `sources[].last` are now local dates, such as `'2026-02-21'`.

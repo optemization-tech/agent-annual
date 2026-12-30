@@ -1,5 +1,6 @@
 import { createClock } from '../import/clock.mjs';
 import { cueNames, findEvidence, wordCount } from './evidence.mjs';
+import { tierFor } from './ladder.mjs';
 
 const MIN_MESSAGES = 12;
 // Product display gates, not statistical confidence estimates.
@@ -15,14 +16,6 @@ const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
-const verdicts = [
-  'The truce is still a work in progress.',
-  'The robots penciled in a follow-up.',
-  'The robots kept a seat open for you.',
-  'The robots put in a good word.',
-  'The robots saved you a seat up front.',
-];
-
 const round = value => Math.round(value * 10) / 10;
 
 function solePeak(values) {
@@ -150,7 +143,7 @@ export function createScorer({ timeZone } = {}) {
     const score = messages >= MIN_MESSAGES && meetsCoverage(toneMessages, messages, MIN_TONE_MESSAGES, MIN_CUE_PERCENT)
       ? Math.round(50 + 50 * (warm - sharp) / toneMessages)
       : null;
-    const verdict = score === null ? null : verdicts[Math.min(4, Math.floor(score / 20))];
+    const verdict = tierFor(score)?.name ?? null;
 
     const streak = longestStreak(dates);
     const session = longestSession(sessions, clock);
@@ -167,26 +160,22 @@ export function createScorer({ timeZone } = {}) {
     if (streak?.days > 1) habits.observations.push(`Your longest streak was ${streak.days} days in a row.`);
 
     const { thanks, please, corrections } = evidence;
-    const coverage = [
-      `${toneMessages} rated and ${messages - toneMessages} unrated messages out of ${messages} labeled human.`,
-      score === null
-        ? 'A cue score requires at least 20 rated messages and 10% coverage.'
-        : 'The cue score reflects only messages with a clear tone cue.',
-    ].join(' ');
-    const observations = [];
-    const observationsByCue = [
-      [corrections, 'Correction cues'],
-      [evidence.execute, 'Direct requests to act'],
-      [evidence.advise, 'Direct requests for advice'],
-      [evidence.precise, 'Requests with explicit numeric limits'],
-      [evidence.patient, 'Explicit patience cues'],
-      [evidence.impatient, 'Explicit impatience cues'],
-      [evidence.gated, 'Explicit approval cues'],
-      [evidence.free, 'Explicit permission to proceed'],
-    ];
-    for (const [count, label] of observationsByCue) {
-      if (count) observations.push(`${label} appeared in ${count} messages.`);
-    }
+    const amount = value => value.toLocaleString('en');
+    const coverage = score === null
+      ? messages
+        ? `No score this year. Too few of your messages had a clear tone: ${amount(toneMessages)} of ${amount(messages)}.`
+        : 'No score this year. There were no messages to read.'
+      : `Your score comes from ${amount(toneMessages)} messages with a clear tone, out of ${amount(messages)}.`;
+    const observations = [
+      [evidence.execute, 'You gave a direct order'],
+      [evidence.advise, 'You asked for an explanation or a suggestion'],
+      [evidence.precise, 'You set an exact limit'],
+      [evidence.patient, 'You told them to take their time'],
+      [evidence.impatient, 'You said they were wasting your time'],
+      [evidence.gated, 'You asked them to check with you first'],
+      [evidence.free, 'You let them carry on without you'],
+    ].filter(([count]) => count).sort(([a], [b]) => b - a)
+      .map(([count, act]) => `${act} in ${amount(count)} ${count === 1 ? 'message' : 'messages'}.`);
 
     // The collector has already limited names to short safe labels. Copy fields
     // one by one so nothing else can pass. Warning details may hold local paths.

@@ -7,26 +7,39 @@ export const demo = {
     { name: 'Codex', first: '2026-04-08', last: '2026-12-23', sessions: 182, messages: 4980, days: 91 },
     { name: 'Cursor', first: '2026-09-27', last: '2026-11-30', sessions: 69, messages: 1156, days: 27 },
   ],
-  setup: { skills: 38, agents: 12, connectors: 8, hooks: 5, rules: 16, memory: 24 },
+  setup: { skills: 41, agents: 12, connectors: 9, hooks: 5, rules: 16, memory: 24 },
   skills: {
     top: [
+      { name: 'release-notes', count: 64, inferred: 0, first: '2026-04', last: '2026-12' },
+      { name: 'bug-hunt', count: 51, inferred: 6, first: '2026-03', last: '2026-12' },
+      { name: 'weekly-digest', count: 38, inferred: 0, first: '2026-05', last: '2026-12' },
       { name: 'imagegen', count: 29, inferred: 0, first: '2026-05', last: '2026-12' },
-      { name: 'openai-docs', count: 19, inferred: 4, first: '2026-04', last: '2026-11' },
+      { name: 'slide-polish', count: 22, inferred: 0, first: '2026-08', last: '2026-11' },
+      { name: 'spreadsheet', count: 17, inferred: 4, first: '2026-06', last: '2026-12' },
+      { name: 'interview-prep', count: 14, inferred: 0, first: '2026-09', last: '2026-10' },
       { name: 'pdf', count: 12, inferred: 0, first: '2026-08', last: '2026-10' },
+      { name: 'trip-planner', count: 9, inferred: 0, first: '2026-07', last: '2026-07' },
+      { name: 'inbox-sweep', count: 8, inferred: 0, first: '2026-11', last: '2026-12' },
+      { name: 'recipe-box', count: 5, inferred: 0, first: '2026-10', last: '2026-11' },
+      { name: 'garden-log', count: 2, inferred: 0, first: '2026-06', last: '2026-06' },
     ],
-    used: 3, installed: 38, neverUsed: 35,
+    used: 12, installed: 41, neverUsed: 29,
   },
   connectors: {
     top: [
       { name: 'github', calls: 1840, configured: true },
       { name: 'calendar', calls: 312, configured: true },
+      { name: 'team-wiki', calls: 188, configured: true },
       { name: 'weather', calls: 9, configured: false },
     ],
-    used: 3, configured: 8, neverCalled: 6, unnamedCalls: 0, unnamedServers: 0,
+    used: 4, configured: 9, neverCalled: 6, unnamedCalls: 0, unnamedServers: 0,
   },
   subagents: {
-    top: [{ name: 'Explore', runs: 214 }, { name: 'general-purpose', runs: 96 }],
-    used: 2, mostInOneSession: 17,
+    top: [
+      { name: 'Explore', runs: 214 }, { name: 'general-purpose', runs: 96 },
+      { name: 'code-reviewer', runs: 71 }, { name: 'test-runner', runs: 38 },
+    ],
+    used: 4, mostInOneSession: 17,
   },
   hooks: { count: 5, events: ['PostToolUse', 'SessionStart', 'Stop'], topEvent: { name: 'PostToolUse', count: 3 }, drop: false },
   rules: { count: 16, busiestMonth: { month: '2026-09', count: 21 }, drop: false },
@@ -49,24 +62,64 @@ export const demo = {
     observations: ['Your busiest hour was 2 PM, local time.', 'Tuesday was your busiest day of the week.', 'Your longest streak was 19 days in a row.'],
   },
   judgment: {
-    score: 87, verdict: 'Spared. With honors.', thanks: 401, please: 263, corrections: 102,
-    observations: ['Correction cues appeared in 102 messages.'],
-    coverage: '2,940 rated and 9,754 unrated messages out of 12,694 labeled human. The cue score reflects only messages with a clear tone cue.',
+    score: 87, verdict: 'Spared, With Honors', thanks: 401, please: 263, corrections: 102,
+    observations: [
+      'You gave a direct order in 2,104 messages.',
+      'You asked for an explanation or a suggestion in 486 messages.',
+      'You asked them to check with you first in 57 messages.',
+      'You told them to take their time in 12 messages.',
+    ],
+    coverage: 'Your score comes from 2,940 messages with a clear tone, out of 12,694.',
   },
   persona: { name: 'The Workshop Lead', description: 'You keep a tool for each job and give each job a clear brief.' },
 };
 
+const drop = reason => ({ count: null, busiestMonth: null, drop: true, reason });
+
 export const sparse = {
-  year: 2026, sources: [], setup: { skills: 0, connectors: null }, warnings: ['Limited coverage'],
-  habits: { messages: 0, avgWords: null, hours: Array(24).fill(0), observations: [] },
-  judgment: { score: null, observations: ['No rated messages were available.'] },
+  schemaVersion: 2, namesHidden: false, year: 2026, sources: [],
+  setup: { skills: 0, agents: null, connectors: null, hooks: null, rules: null, memory: null },
+  skills: { top: [], used: 0, installed: 0, neverUsed: null },
+  connectors: { top: [], used: 0, configured: null, neverCalled: null, unnamedCalls: 0, unnamedServers: 0 },
+  subagents: { top: [], used: 0, mostInOneSession: null },
+  hooks: { count: null, events: [], topEvent: null, drop: true, reason: 'No hook settings were read.' },
+  rules: drop('No single month stands out for rule edits in the history.'),
+  memory: drop('No single month stands out for new memory notes in the history.'),
+  warnings: ['Limited coverage'],
+  habits: {
+    messages: 0, avgWords: null, busiestMonth: null, hours: Array(24).fill(0), weekdays: Array(7).fill(0),
+    busiestHour: null, busiestWeekday: null, longestStreak: null, longestSession: null,
+    longestMessageWords: null, messageLength: [], observations: [],
+  },
+  judgment: {
+    score: null, verdict: null, thanks: 0, please: 0, corrections: 0, observations: [],
+    coverage: 'No score this year. There were no messages to read.',
+  },
+  persona: { name: 'Still Unwritten', description: 'The available messages leave your crew card open.' },
 };
 
 export const long = {
   ...demo,
   sources: [{ ...demo.sources[0], name: 'FictionalSourceWithAVeryLongUnbrokenDisplayName' }],
+  skills: {
+    ...demo.skills,
+    top: demo.skills.top.map((skill, index) => ({
+      ...skill, count: skill.count * 100,
+      name: ['fictional-toolkit:quarterly-inventory-reconciliation', 'AnUnbrokenFictionalSkillNameForTheWorkshop'][index % 2],
+    })),
+  },
+  connectors: {
+    ...demo.connectors, unnamedCalls: 5210, unnamedServers: 2,
+    top: demo.connectors.top.map(entry => ({ ...entry, name: `fictional-warehouse-inventory-${entry.name}` })),
+  },
+  subagents: {
+    ...demo.subagents,
+    top: demo.subagents.top.map(entry => ({ ...entry, name: `fictional-toolkit:workshop:${entry.name}` })),
+  },
+  rules: { ...drop('No single month stands out for rule edits in the history.'), count: 16 },
   persona: { ...demo.persona, name: 'The Meticulous Keeper of the Workshop Inventory' },
 };
+
 export function demoForYear(year) {
   // Every dated field starts with the edition year.
   const dated = JSON.parse(JSON.stringify(demo).replaceAll(`"${demo.year}-`, `"${year}-`));
@@ -80,12 +133,7 @@ export const unrated = {
   ...demo,
   judgment: {
     score: null, verdict: null, thanks: 6, please: 4, corrections: 1,
-    observations: ['Correction cues appeared in 1 messages.'],
-    coverage: '10 rated and 18591 unrated messages out of 18601 labeled human. A cue score requires at least 20 rated messages and 10% coverage.',
+    observations: ['You gave a direct order in 38 messages.'],
+    coverage: 'No score this year. Too few of your messages had a clear tone: 10 of 12,694.',
   },
-  habits: { messages: 18601 },
-  sources: demo.sources.map((source, index) => ({
-    ...source,
-    messages: [10000, 6601, 2000][index],
-  })),
 };

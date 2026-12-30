@@ -11,7 +11,7 @@
     sources: [{ name: 'Claude Code', first: '2026-11-30', last: '2026-11-30', days: 1 }],
     judgment: {
       score: 100,
-      verdict: 'The robots saved you a seat up front.',
+      verdict: 'Spared, With Honors',
     },
   };
 
@@ -47,15 +47,28 @@
         ...report,
         judgment: {
           score: null, thanks: 4, please: 2, corrections: 1,
-          observations: ['The report found 6 clear tone cues.'],
+          observations: ['You gave a direct order in 6 messages.'],
+          coverage: 'No score this year. Too few of your messages had a clear tone: 6 of 40.',
         },
       });
       root.querySelectorAll('.aa-chapter')[2].click();
-      for (const text of ['No verdict yet.', 'Unrated', '6 clear tone cues']) {
+      for (const text of ['No verdict yet.', 'No score this year.', 'in 6 messages', 'On the List']) {
         if (!root.textContent.includes(text)) throw new Error('Missing unrated evidence: ' + text);
       }
+      if (root.querySelector('.aa-ladder [aria-current]')) throw new Error('A ladder without a score has a marker.');
+      const chart = root.ownerDocument.createElement('div');
+      frame.contentDocument.body.append(chart);
+      render(chart, { ...report, habits: { messages: 6, hours: Array(24).fill(0).with(9, 6) } });
+      chart.querySelectorAll('.aa-chapter')[1].click();
+      const slider = chart.querySelector('[role="slider"]');
+      const Key = frame.contentWindow.KeyboardEvent;
+      slider.dispatchEvent(new Key('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      if (!slider.getAttribute('aria-valuetext').startsWith('10 AM')) throw new Error('Arrow keys do not move the chart.');
+      if (chart.querySelector('[aria-current="step"]').textContent !== 'The Habits') {
+        throw new Error('Arrow keys on a chart changed the chapter.');
+      }
     }
-    document.querySelector('output').textContent = 'PASS: sparse headline and long verdict at 1280px, 390px and 320px';
+    document.querySelector('output').textContent = 'PASS: sparse headline, verdict, ladder and chart keys at 1280px, 390px and 320px';
   } catch (error) {
     document.querySelector('output').textContent = 'FAIL: ' + error.message;
   }

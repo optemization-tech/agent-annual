@@ -71,9 +71,18 @@ stay out of annual counts and scoring.
 History text is processed in memory. The local reader has no uploads,
 analytics, or remote assets. Saved images show the visible recap, which uses
 aggregate facts, fixed observation text, and the names of your skills,
-connectors, and subagents. Those names can reveal a tool or a client, so check an
-image before you share it. See the [report schema](docs/report-schema.md). Image copy requires browser
-clipboard support. PNG downloads and wallpaper are available from the recap.
+connectors, and subagents. See the [report schema](docs/report-schema.md). Image
+copy requires browser clipboard support. PNG downloads and wallpaper are
+available from the recap.
+
+### Anonymize names
+
+Real names of skills, connectors, and subagents show by default. They can reveal
+a tool or a client. Turn on **Anonymize names**, next to the image buttons, to
+show `Skill 1`, `Connector 1`, and `Subagent 1` in their place. The setting
+applies to every screen and every image, wallpaper, and shared number. Your
+browser remembers it when you reload the page. Each run of the terminal command
+opens a new local address, so check the switch again after you start a new run.
 
 Run `npm test` to check synthetic histories. Use `npm pack` to build a local
 tarball for installation and testing.
