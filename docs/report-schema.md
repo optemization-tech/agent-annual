@@ -34,9 +34,13 @@ the time zone of the device. All values cover the selected year only.
 | `habits.longestSession` | Longest stretch in one session with no gap over 60 minutes between the user's messages | `{ minutes: 262, messages: 74, date: '2026-10-14' }` |
 | `habits.longestMessageWords` | Words in the longest message, with pasted text | `2140` |
 | `habits.messageLength[]` | Average message length by month | `{ month: '2026-05', messages: 912, avgWords: 21.1 }` |
-| `judgment.score`, `verdict` | Score from 0 to 100 and the name of its tier in `src/score/ladder.mjs`. Both are `null` with fewer than 20 clear messages, or when those are under 10% of all messages | `87`, `'Spared, With Honors'` |
+| `judgment.score`, `verdict` | Score from 0 to 100 and the name of its tier. Both are `null` without the optional tone model, or with too few rated messages. See [the score rules](tone.md) | `85`, `'Spared, With Honors'` |
+| `judgment.ladder[]`, `tier` | All tiers from `src/score/ladder.mjs`, lowest first, and the index of the user's tier or `null` | `{ name: 'On the List', min: 0, max: 19, line: '…' }`, `5` |
+| `judgment.messageTones` | Messages for each label, or `null` without the tone model. The screen shows `kind`, `neutral`, `curt` and `frustrated` | `{ kind: 3318, neutral: 6712, curt: 822, frustrated: 163, … }` |
+| `judgment.thanks`, `please` | Messages with a clear thank you or please | `401`, `263` |
+| `judgment.corrections` | Messages with one of a few fixed correction phrases. The screens do not show it, because the list is too narrow | `102` |
 | `judgment.observations[]` | Sentences about clear phrases, most common first | `'You gave a direct order in 38 messages.'` |
-| `judgment.coverage` | Where the score comes from, or why there is none | `'Your score comes from 40 messages with a clear tone, out of 49.'` |
+| `judgment.coverage` | Where the score comes from, why there is none, or how to get one | `'Want a score? Run the local command with --tone, a one-time 135 MB download.'` |
 
 Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
 `sources[].last` are now local dates, such as `'2026-02-21'`.

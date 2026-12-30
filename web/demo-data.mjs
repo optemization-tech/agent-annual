@@ -1,3 +1,6 @@
+import { ladder } from '../src/score/ladder.mjs';
+import { createTone } from '../src/score/tone.mjs';
+
 export const demo = {
   schemaVersion: 2,
   namesHidden: false,
@@ -62,14 +65,18 @@ export const demo = {
     observations: ['Your busiest hour was 2 PM, local time.', 'Tuesday was your busiest day of the week.', 'Your longest streak was 19 days in a row.'],
   },
   judgment: {
-    score: 87, verdict: 'Spared, With Honors', thanks: 401, please: 263, corrections: 102,
+    score: 85, verdict: ladder[5].name, tier: 5, ladder, thanks: 401, please: 263, corrections: 102,
+    messageTones: {
+      kind: 3318, neutral: 6712, curt: 822, frustrated: 163, pasted: 1204, unsure: 475,
+      rated: 11015, ratedPercent: 95.9, shortened: 88,
+    },
     observations: [
       'You gave a direct order in 2,104 messages.',
       'You asked for an explanation or a suggestion in 486 messages.',
       'You asked them to check with you first in 57 messages.',
       'You told them to take their time in 12 messages.',
     ],
-    coverage: 'Your score comes from 2,940 messages with a clear tone, out of 12,694.',
+    coverage: 'The tone model rated 11,015 of the 11,490 messages you wrote to your agents. It set aside 1,204 with only pasted text.',
   },
   persona: { name: 'The Workshop Lead', description: 'You keep a tool for each job and give each job a clear brief.' },
 };
@@ -92,8 +99,7 @@ export const sparse = {
     longestMessageWords: null, messageLength: [], observations: [],
   },
   judgment: {
-    score: null, verdict: null, thanks: 0, please: 0, corrections: 0, observations: [],
-    coverage: 'No score this year. There were no messages to read.',
+    ...createTone().finish(0), thanks: 0, please: 0, corrections: 0, observations: [],
   },
   persona: { name: 'Still Unwritten', description: 'The available messages leave your crew card open.' },
 };
@@ -132,8 +138,7 @@ export function demoForYear(year) {
 export const unrated = {
   ...demo,
   judgment: {
-    score: null, verdict: null, thanks: 6, please: 4, corrections: 1,
-    observations: ['You gave a direct order in 38 messages.'],
-    coverage: 'No score this year. Too few of your messages had a clear tone: 10 of 12,694.',
+    ...createTone().finish(demo.habits.messages), thanks: 6, please: 4, corrections: 1,
+    observations: demo.judgment.observations,
   },
 };

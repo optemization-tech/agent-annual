@@ -178,21 +178,27 @@ export function verdictFindings(judgment = {}) {
   return {
     tier,
     rungs: [...ladder].reverse(),
-    reason: tier ? null : judgment.coverage ?? 'No score this year. Too few messages had a clear tone.',
+    reason: tier ? null : judgment.coverage ?? 'No score this year.',
   };
 }
 
-export function manners({ thanks = 0, please = 0, corrections = 0 } = {}, messages) {
-  // A rate needs a few cases before it means anything.
-  const rate = corrections >= 5 && messages > corrections ? Math.round(messages / corrections) : null;
+export function manners({ thanks = 0, please = 0 } = {}) {
+  return !thanks && !please ? 'No clear please or thank you turned up.'
+    : thanks > please ? 'You said thank you more than please.'
+      : please > thanks ? 'You said please more than thank you.' : 'Please and thank you came out even.';
+}
+
+// Label counts exist only when the tone model read the messages.
+export function toneFindings(tones) {
+  if (!tones?.rated) return null;
+  const { kind, neutral, curt, frustrated, rated } = tones;
+  const share = percent(kind, rated);
   return {
-    headline: !thanks && !please ? 'No clear please or thank you turned up.'
-      : thanks > please ? 'You said thank you more than please.'
-        : please > thanks ? 'You said please more than thank you.' : 'Please and thank you came out even.',
-    corrections: !corrections ? null : rate ? {
-      value: `1 in ${number(rate)}`,
-      text: `You told an agent it got something wrong in ${count(corrections, 'message')}.`,
-    } : { value: count(corrections, 'time'), text: 'You told an agent it got something wrong.' },
+    headline: kind ? `${share[0].toUpperCase()}${share.slice(1)} of your rated messages were kind.` : 'None of your rated messages came across as kind.',
+    labels: [
+      { name: 'Kind', count: kind }, { name: 'Neutral', count: neutral },
+      { name: 'Curt', count: curt }, { name: 'Frustrated', count: frustrated },
+    ].sort((a, b) => b.count - a.count),
   };
 }
 

@@ -66,7 +66,7 @@ function ranking(entries, key, unit) {
     name.title = entry.name;
     const bar = element('span', 'aa-share');
     bar.style.setProperty('--width', `${100 * entry[key] / top}%`);
-    row.append(name, element('span', 'aa-count', count(entry[key], unit)), bar);
+    row.append(name, element('span', 'aa-count', unit ? count(entry[key], unit) : number(entry[key])), bar);
     list.append(row);
   }
   return list;
@@ -303,24 +303,25 @@ function ladderTile(judgment) {
 function judgment(report) {
   const data = report.judgment ?? {};
   const { tier } = find.verdictFindings(data);
-  const { headline, corrections } = find.manners(data, report.habits?.messages);
+  const tones = find.toneFindings(data.messageTones);
+  const sounded = tones && tile('How you sounded', tones.headline, 'aa-tones');
+  sounded?.append(ranking(tones.labels, 'count'));
 
-  const words = tile('Your manners', headline);
+  const words = tile('Your manners', find.manners(data));
   const said = [{ name: 'Thank you', count: data.thanks ?? 0 }, { name: 'Please', count: data.please ?? 0 }]
     .sort((a, b) => b.count - a.count);
   if (said[0].count) words.append(ranking(said, 'count', 'message'));
 
   const record = tile('On the record', data.observations?.length ? null : 'Nothing else stood out.', 'aa-record');
-  for (const line of (data.observations ?? []).slice(0, 3)) record.append(element('p', 'aa-line', line));
+  for (const line of (data.observations ?? []).slice(0, tones ? 2 : 5)) record.append(element('p', 'aa-line', line));
   record.append(element('p', 'aa-muted', [
-    tier && data.coverage, 'Counts use clear phrases only, so the real numbers can be higher.',
+    tier && data.coverage, 'Phrase counts can run low.',
   ].filter(Boolean).join(' ')));
   return {
     hero: hero('Judgment Day', tier?.name ?? 'No verdict yet.',
       tier?.line ?? 'These are the verdicts the robots can give.'),
     left: [ladderTile(data)],
-    right: [words, corrections ? fact('Corrections', corrections.value, corrections.text)
-      : fact('Corrections', 'None', 'No clear sign that you told an agent it was wrong.'), record],
+    right: [sounded, words, record].filter(Boolean),
   };
 }
 

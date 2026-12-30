@@ -7,7 +7,7 @@ import * as find from '../web/findings.mjs';
 const everything = report => JSON.stringify([
   find.skillFindings(report.skills), find.connectorFindings(report.connectors), find.subagentFindings(report.subagents),
   find.setupFindings(report), find.toolYear(report.sources, report.year), find.lengthTrend(report.habits.messageLength),
-  find.verdictFindings(report.judgment), find.manners(report.judgment, report.habits.messages),
+  find.verdictFindings(report.judgment), find.manners(report.judgment), find.toneFindings(report.judgment.messageTones),
   find.crewNotes(report.skills.top), find.highlights(report),
 ]);
 
@@ -54,8 +54,18 @@ test('the ladder has a place only with a score', () => {
   assert.equal(find.verdictFindings(demo.judgment).tier.name, demo.judgment.verdict);
   const none = find.verdictFindings(unrated.judgment);
   assert.equal(none.tier, null);
-  assert.match(none.reason, /^No score this year\./);
+  assert.match(none.reason, /--tone.*135 MB/);
+  assert.equal(find.toneFindings(unrated.judgment.messageTones), null);
+  assert.match(find.verdictFindings(sparse.judgment).reason, /no messages to read/);
   assert.equal(none.rungs[0].max, 100);
+});
+
+test('tone labels use plain words, largest first', () => {
+  const { headline, labels } = find.toneFindings(demo.judgment.messageTones);
+  assert.equal(headline, '30% of your rated messages were kind.');
+  assert.deepEqual(labels.map(({ name }) => name), ['Neutral', 'Kind', 'Curt', 'Frustrated']);
+  const none = { kind: 0, neutral: 50, curt: 0, frustrated: 0, rated: 50 };
+  assert.match(find.toneFindings(none).headline, /^None/);
 });
 
 test('the Annual picks four to six findings, and none without history', () => {

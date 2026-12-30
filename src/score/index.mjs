@@ -1,10 +1,9 @@
 import { createClock } from '../import/clock.mjs';
 import { cueNames, findEvidence, wordCount } from './evidence.mjs';
-import { tierFor } from './ladder.mjs';
+import { createTone } from './tone.mjs';
 
 const MIN_MESSAGES = 12;
 // Product display gates, not statistical confidence estimates.
-const MIN_TONE_MESSAGES = 20;
 const MIN_PERSONA_MESSAGES = 5;
 const MIN_CUE_PERCENT = 10;
 // A longer silence between your messages ends one stretch of work.
@@ -77,7 +76,9 @@ function pickPersona(stats) {
   return { name: 'Still Unwritten', description: 'The available messages leave your crew card open.' };
 }
 
-export function createScorer({ timeZone } = {}) {
+// Pass keepText only when the local tone model will rate the messages.
+export function createScorer({ timeZone, keepText = false } = {}) {
+  const tone = createTone({ keepText });
   const clock = createClock(timeZone);
   const evidence = Object.fromEntries(cueNames.map((cue) => [cue, 0]));
   const months = Array(12).fill(0);
@@ -92,8 +93,6 @@ export function createScorer({ timeZone } = {}) {
   let short = 0;
   let long = 0;
   let courtesy = 0;
-  let warm = 0;
-  let sharp = 0;
 
   function onMessage({ text, at, author, session }) {
     if (author !== 'human' || typeof text !== 'string' || !text.trim()) return;
@@ -125,10 +124,7 @@ export function createScorer({ timeZone } = {}) {
     const cues = findEvidence(text);
     for (const cue of cues) evidence[cue]++;
     if (cues.includes('please') || cues.includes('thanks')) courtesy++;
-    const supportive = cues.some((cue) => ['thanks', 'please', 'patient'].includes(cue));
-    const impatient = cues.includes('impatient');
-    if (supportive && !impatient) warm++;
-    if (impatient && !supportive) sharp++;
+    tone.add(text);
   }
 
   function finish(facts) {
@@ -136,14 +132,6 @@ export function createScorer({ timeZone } = {}) {
     const busiestMonth = MONTHS[solePeak(months)] ?? null;
     const busiestHour = solePeak(hours);
     const busiestWeekday = WEEKDAYS[solePeak(weekdays)] ?? null;
-
-    const toneMessages = warm + sharp;
-    // Start at 50. Up to 50 points in either direction come from the balance
-    // of explicit tone cues. Each message can contribute at most one vote.
-    const score = messages >= MIN_MESSAGES && meetsCoverage(toneMessages, messages, MIN_TONE_MESSAGES, MIN_CUE_PERCENT)
-      ? Math.round(50 + 50 * (warm - sharp) / toneMessages)
-      : null;
-    const verdict = tierFor(score)?.name ?? null;
 
     const streak = longestStreak(dates);
     const session = longestSession(sessions, clock);
@@ -161,11 +149,6 @@ export function createScorer({ timeZone } = {}) {
 
     const { thanks, please, corrections } = evidence;
     const amount = value => value.toLocaleString('en');
-    const coverage = score === null
-      ? messages
-        ? `No score this year. Too few of your messages had a clear tone: ${amount(toneMessages)} of ${amount(messages)}.`
-        : 'No score this year. There were no messages to read.'
-      : `Your score comes from ${amount(toneMessages)} messages with a clear tone, out of ${amount(messages)}.`;
     const observations = [
       [evidence.execute, 'You gave a direct order'],
       [evidence.advise, 'You asked for an explanation or a suggestion'],
@@ -215,10 +198,10 @@ export function createScorer({ timeZone } = {}) {
       }])),
       warnings: warnings.map(() => 'Some source data could not be read or verified.'),
       habits,
-      judgment: { score, verdict, thanks, please, corrections, observations, coverage },
+      judgment: { ...tone.finish(messages), thanks, please, corrections, observations },
       persona: pickPersona({ messages, courtesy, short, long, evidence, hours }),
     };
   }
 
-  return { onMessage, finish };
+  return { onMessage, rate: tone.rate, finish };
 }

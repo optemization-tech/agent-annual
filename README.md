@@ -34,6 +34,22 @@ The demo uses sample data. Both commands use the
 The `npx --yes` flag accepts the package download. Agent Annual asks separately
 before reading history.
 
+**Get a Judgment Day score (optional)**
+
+The score rates how you talk to your agents. A small model on your computer
+reads each message, so the command asks before it downloads the model. Without
+the model, the recap shows every verdict and no personal score.
+
+| | |
+|---|---|
+| Model | [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small), 8-bit, MIT license |
+| Download | 135 MB, one time, pinned by commit and SHA-256 |
+| Saved in | `~/.cache/agent-annual` (delete this folder to remove it) |
+| Network | The model download only. Your messages never leave your computer. |
+
+Add `--tone` to approve the download in the command, or `--no-tone` to skip the
+score. See [how the score works](docs/tone.md).
+
 Use `--year` to select an edition. Repeat `--root /absolute/path/.codex` to limit
 the scan. The reader uses history available on this device. Short or missing
 history can limit the recap.
@@ -67,6 +83,9 @@ the actual dates in the selected calendar year, in your local time zone. If the 
 spans 31 calendar days or less, confirm that it is your complete history since
 you started or add another source. Cursor messages without reliable dates
 stay out of annual counts and scoring.
+
+The browser reader shows every verdict without a personal score. The score needs
+the local command.
 
 History text is processed in memory. The local reader has no uploads,
 analytics, or remote assets. Saved images show the visible recap, which uses

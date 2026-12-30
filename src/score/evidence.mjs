@@ -1,7 +1,9 @@
-// Precision-first cues. Missing cues carry no tone or intent weight.
+import { ownWords, sentences } from '../tone/text.mjs';
+
+// Fixed phrases for counts and personas. They never set the tone score.
 const cues = {
-  thanks: /^(?:thanks(?:\s+(?:for|again)\b)?|thank you|gracias|merci|danke|obrigad[oa])(?=$|[\s,.!])/iu,
-  please: /(?:^please(?=\s|[,.!]|$)|,\s*please[.!]?$|^por favor(?=\s|[,.!]|$)|^s['’]il vous plaît(?=\s|[,.!]|$)|^bitte(?=\s|[,.!]|$))/iu,
+  thanks: /(?<!\p{L})(?:thanks|thank you|thx|gracias|merci|danke|obrigad[oa]|grazie|спасибо)(?!\p{L})(?! (?:note|letter|card|email|page)s?\b)|谢谢|ありがと/iu,
+  please: /(?<!\p{L})(?:please|pls|plz|por favor|s['’]il (?:te|vous) plaît|bitte|per favore|пожалуйста)(?!\p{L})|请|お願い/iu,
   corrections: /^(?:that (?:didn['’]t work|is incorrect)|this is (?:incorrect|still broken)|no, i meant|eso no funcionó|ça n['’]a pas marché)(?=$|[\s,.!])/iu,
   patient: /^(?:no rush|take your time|sin prisa|prends ton temps)(?=$|[\s,.!])/iu,
   impatient: /^(?:stop wasting my time|you['’]re wasting my time)(?=$|[\s,.!])/iu,
@@ -23,21 +25,24 @@ export function wordCount(text) {
   return count;
 }
 
+// Each phrase counts at most once in a message. Pasted text, quotations and
+// sentences about wording give no evidence.
 export function findEvidence(text) {
-  // Skip structured, pasted and mixed-format prompts for personal judgments.
-  if (/[\r\n`"“”«»「」]/u.test(text) ||
-      /(?:^|\s)['‘][^\n]*['’](?=\s|[,.!?;:]|$)/u.test(text) ||
-      /^\s*[>#\[<{/]/u.test(text) ||
-      /\b(?:ignore (?:all |the )?(?:previous|prior) instructions|system prompt|prompt injection)\b/iu.test(text)) {
-    return [];
+  const own = ownWords(text);
+  if (/\b(?:ignore (?:all |the )?(?:previous|prior) instructions|system prompt|prompt injection)\b/iu.test(own)) return [];
+  const found = new Set();
+  for (const line of sentences(own)) {
+    if (/["“”«»「」]/u.test(line) || /(?:^|\s)['‘][^\n]*['’](?=\s|[,.!?;:]|$)/u.test(line) ||
+        /\b(?:example|quotation|quoted?|translate|pretend|say the words)\b/iu.test(line)) continue;
+    const start = line.replace(/^(?:[-*•]|\d+[.)])\s+/u, '');
+    for (const cue of cueNames) {
+      if (start.endsWith('?') && cue !== 'please' && cue !== 'thanks') continue;
+      if (cues[cue].test(start)) found.add(cue);
+    }
   }
-
-  const line = text.trim();
-  const evidence = cueNames.filter((cue) => cues[cue].test(line));
-  // Phrases used as examples or in ambiguous prompts give no clear evidence.
-  if (/\b(?:example|quotation|quoted?|translate|pretend|say the words)\b/iu.test(line) ||
-      line.endsWith('?') || (evidence.includes('free') && evidence.includes('gated'))) {
-    return [];
+  if (found.has('free') && found.has('gated')) {
+    found.delete('free');
+    found.delete('gated');
   }
-  return evidence;
+  return cueNames.filter((cue) => found.has(cue));
 }
