@@ -5,6 +5,7 @@
 <output>Running</output>
 <script type="module">
   import { render } from '../web/story.mjs';
+  import { demo } from '../web/demo-data.mjs';
 
   const report = {
     year: 2026,
@@ -68,7 +69,17 @@
         throw new Error('Arrow keys on a chart changed the chapter.');
       }
     }
-    document.querySelector('output').textContent = 'PASS: sparse headline, verdict, ladder and chart keys at 1280px, 390px and 320px';
+    const hidden = document.createElement('div');
+    render(hidden, { ...demo, namesHidden: true });
+    for (let index = 0; index < 5; index++) {
+      hidden.querySelectorAll('.aa-chapter')[index].click();
+      const html = hidden.innerHTML.replace(/data:image[^"]+/g, '');
+      for (const { name } of [...demo.skills.top, ...demo.connectors.top, ...demo.subagents.top]) {
+        if (html.includes(`>${name}`) || html.includes(`"${name}"`)) throw new Error('A hidden name shows: ' + name);
+      }
+      if (/\bcues?\b/i.test(hidden.textContent)) throw new Error('A chapter says cue.');
+    }
+    document.querySelector('output').textContent = 'PASS: hidden names, sparse headline, verdict, ladder and chart keys at 1280px, 390px and 320px';
   } catch (error) {
     document.querySelector('output').textContent = 'FAIL: ' + error.message;
   }

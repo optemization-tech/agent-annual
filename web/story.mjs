@@ -177,14 +177,11 @@ function setup(report) {
   const subagents = find.subagentFindings(report.subagents);
   const { rows, headline } = find.toolYear(sources, report.year);
 
-  const skillTile = tile('Top skills', skills.top.length ? `${shorten(skills.top[0].name)} was your go-to.`
-    : 'No skill use found in this history.');
+  const skillTile = tile('Top skills', skills.headline);
   if (skills.top.length) skillTile.append(ranking(skills.top.slice(0, 3), 'count', 'use'));
   if (skills.note) skillTile.append(footnote(skills.note));
 
-  const connectorTile = tile('Top connectors', !connectors.top.length ? 'No connector calls found in this history.'
-    : connectors.share ? `${shorten(connectors.top[0].name)} took ${connectors.share} of your connector calls.`
-      : `${shorten(connectors.top[0].name)} was your only connector.`);
+  const connectorTile = tile('Top connectors', connectors.headline);
   if (connectors.top.length) connectorTile.append(ranking(connectors.top.slice(0, 3), 'calls', 'call'));
   if (connectors.caveat) connectorTile.append(element('p', 'aa-footnote', connectors.caveat));
   else if (connectors.note) connectorTile.append(footnote(connectors.note));
@@ -238,7 +235,7 @@ function habits(report) {
     const words = find.byMonth(data.messageLength, 'avgWords');
     length.append(element('p', 'aa-note', trend.detail), columns({
       label: 'Average words per message, by month', values: words,
-      describe: index => `${find.months[index]} · ${words[index] ? count(words[index], 'word') : 'no messages'}`,
+      describe: index => `${find.months[index]} · ${words[index] ? count(words[index], 'word') : 'too few messages'}`,
       ticks: find.months.map(month => month[0]), className: 'aa-by-month',
     }));
   }
@@ -253,7 +250,7 @@ function habits(report) {
       `${count(session.messages, 'message')} on ${find.day(session.date)}, with no break over an hour.`));
   }
 
-  const hours = tile('Time of day', !active ? 'No hours to plot yet.' : data.busiestHour == null
+  const hours = tile('Time of day, local time', !active ? 'No hours to plot yet.' : data.busiestHour == null
     ? 'No single hour stood out.' : `${find.hourName(data.busiestHour)} was your peak hour.`, 'aa-chart-tile');
   if (data.hours?.some(value => value > 0)) {
     hours.append(columns({
@@ -263,7 +260,7 @@ function habits(report) {
     }));
   }
   const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const week = tile('Day of the week', !active ? 'No days to plot yet.' : data.busiestWeekday
+  const week = tile('Day of the week, local time', !active ? 'No days to plot yet.' : data.busiestWeekday
     ? `${data.busiestWeekday} was your busiest day.` : 'No single day stood out.', 'aa-chart-tile');
   if (data.weekdays?.some(value => value > 0)) {
     week.append(columns({
@@ -344,7 +341,7 @@ function packTile(skills, opened, remember) {
   const top = skills?.top ?? [];
   const shown = top.slice(0, PACK_SIZE);
   if (!shown.length) return tile('Your skill pack', 'No skill use found in this history.', 'aa-stage');
-  const leader = `${shorten(top[0].name)} led the pack.`;
+  const leader = find.leads(top, 'count') ? `${shorten(top[0].name)} led the pack.` : 'Your top skills tied for first.';
   const card = tile('Your skill pack', opened ? leader : shown.length === 1 ? 'One skill did the work.'
     : `Your top ${shown.length} skills are in here.`, 'aa-stage');
   const table = element('div', 'aa-table');

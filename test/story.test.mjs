@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { displayReport } from '../src/score/names.mjs';
 import { demo, demoForYear, long, sparse, unrated } from '../web/demo-data.mjs';
@@ -68,7 +69,8 @@ test('tone labels use plain words, largest first', () => {
   assert.match(find.toneFindings(none).headline, /^None/);
 });
 
-test('the Annual picks four to six findings, and none without history', () => {
+test('the Annual picks up to six findings and never pads a thin year', () => {
+  assert.equal(find.highlights({ habits: { longestStreak: { days: 4, first: '2026-03-02', last: '2026-03-05' } } }).length, 1);
   for (const report of [demo, unrated, long]) assert.equal(find.highlights(report).length, 6);
   assert.deepEqual(find.highlights(sparse), []);
   assert.deepEqual(find.highlights({}), []);
@@ -82,6 +84,28 @@ test('hidden names leave no real name in any finding', () => {
   }
   assert.match(hidden, /Skill 1/);
   assert.match(everything(demo), /release-notes/);
+});
+
+test('ties, single items and unnamed calls get true sentences', () => {
+  const skill = (name, count) => ({ name, count, inferred: 0, first: '2026-03', last: '2026-03' });
+  const tied = { top: [skill('a', 4), skill('b', 4)], used: 2, installed: 2, neverUsed: 0 };
+  assert.equal(find.skillFindings(tied).headline, 'Your top skills tied for first.');
+  assert.match(find.highlights({ skills: tied })[0].text, /^Tied/);
+  assert.equal(find.skillFindings({ top: [], installed: 3, neverUsed: 0 }).note, null);
+  const runs = ['a', 'b', 'c'].map(name => ({ name, runs: 5 }));
+  const crew = find.subagentFindings({ top: runs, mostInOneSession: 5 });
+  assert.deepEqual([crew.usual, crew.lead], [null, 'Your top subagents tied for the lead.']);
+  const unnamed = find.connectorFindings({ top: [], unnamedCalls: 120, unnamedServers: 2 });
+  assert.equal(unnamed.headline, 'Your connector calls had no names.');
+  assert.equal(unnamed.caveat, '120 calls went to servers with no name.');
+  assert.equal(find.byMonth([{ month: '2026-01', messages: 3, avgWords: 400 }], 'avgWords')[0], 0);
+  assert.equal(find.byMonth([{ month: '2026-01', messages: 3, avgWords: 400 }], 'messages')[0], 3);
+});
+
+test('every chapter is drawn from the display report and never says cue', async () => {
+  const source = await readFile(new URL('../web/story.mjs', import.meta.url), 'utf8');
+  assert.match(source, /\[setup, habits, judgment, crew, annual\]\[step\]\(displayReport\(report\),/);
+  assert.doesNotMatch(source, /\bcues?\b/i);
 });
 
 test('sample reports use schema version 2, plain copy and the selected year', () => {

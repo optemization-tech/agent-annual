@@ -55,10 +55,16 @@ export function percent(part, whole) {
   return part === whole ? 'all' : share > 99 ? 'over 99%' : share < 1 ? 'under 1%' : `${share}%`;
 }
 
+// The list is sorted, but equal counts have no real leader.
+export const leads = (list, key) => list.length === 1 || list[0]?.[key] > list[1]?.[key];
+
 export function skillFindings({ top = [], neverUsed, installed } = {}) {
   return {
     top,
-    note: !installed || !Number.isFinite(neverUsed) ? null
+    headline: !top.length ? 'No skill use found in this history.'
+      : leads(top, 'count') ? `${shorten(top[0].name)} was your go-to.` : 'Your top skills tied for first.',
+    // Typed commands count as used, but they are not in the ranking.
+    note: !installed || !Number.isFinite(neverUsed) || (!top.length && !neverUsed) ? null
       : neverUsed ? [number(neverUsed), 'installed, never used'] : ['All', 'installed skills got used'],
   };
 }
@@ -67,11 +73,15 @@ export function connectorFindings({ top = [], unnamedCalls = 0, unnamedServers =
   const total = top.reduce((sum, { calls }) => sum + calls, 0) + unnamedCalls;
   return {
     top,
+    headline: top.length > 1 || (top.length && unnamedCalls)
+      ? `${shorten(top[0].name)} took ${percent(top[0].calls, total)} of your connector calls.`
+      : top.length ? `${shorten(top[0].name)} was your only connector.`
+        : unnamedCalls ? 'Your connector calls had no names.' : 'No connector calls found in this history.',
     share: top.length > 1 || unnamedCalls ? percent(top[0]?.calls ?? 0, total) : null,
     note: configured && neverCalled ? [number(neverCalled), 'in your settings, never called'] : null,
     // An unnamed server could have more calls than the first name on the list.
     caveat: unnamedCalls
-      ? `${count(unnamedCalls, 'more call')} went to ${unnamedServers === 1 ? 'a server' : 'servers'} with no name.` : null,
+      ? `${count(unnamedCalls, top.length ? 'more call' : 'call')} went to ${unnamedServers === 1 ? 'a server' : 'servers'} with no name.` : null,
   };
 }
 
@@ -81,12 +91,12 @@ export function subagentFindings({ top = [], mostInOneSession } = {}) {
   return {
     top,
     record: mostInOneSession || null,
-    usual: first ? `${shorten(first.name)} was your usual pick.` : null,
+    usual: first && leads(top, 'runs') ? `${shorten(first.name)} was your usual pick.` : null,
     lead: !first ? null
       : !others.length ? `${shorten(first.name)} did it all: ${count(first.runs, 'run')}.`
         : first.runs > rest ? `${shorten(first.name)} ran more than all the others combined.`
           : first.runs > others[0].runs ? `${shorten(first.name)} did the most legwork.`
-            : 'Two of your subagents tied for the lead.',
+            : 'Your top subagents tied for the lead.',
   };
 }
 
@@ -98,7 +108,8 @@ export function setupFindings({ hooks, rules, memory } = {}) {
     list.push({
       label: 'Hooks', value: count(hooks.events.length, 'moment'),
       text: !top ? 'Points in a session where your hooks step in.'
-        : `Most of your hooks run ${moment ?? `at ${top}`}.`,
+        : hooks.events.length === 1 ? `Your hooks run ${moment ?? `at ${top}`}.`
+          : `The busiest one is ${moment ?? `at ${top}`}.`,
     });
   }
   if (rules && !rules.drop && rules.busiestMonth) {
@@ -169,7 +180,7 @@ export function lengthTrend(messageLength = []) {
 
 export function byMonth(messageLength = [], key) {
   const values = Array(12).fill(0);
-  for (const entry of messageLength) values[Number(entry.month.slice(5, 7)) - 1] = entry[key] ?? 0;
+  for (const entry of messageLength) if (key !== 'avgWords' || steady(entry)) values[Number(entry.month.slice(5, 7)) - 1] = entry[key] ?? 0;
   return values;
 }
 
@@ -230,12 +241,12 @@ export function highlights(report, limit = 6) {
   const { tier } = verdictFindings(judgment);
   return [
     tier && { chapter: 2, value: tier.name, text: `${judgment.score} out of 100 on Judgment Day. ${tier.line}` },
-    skill?.count >= 3 && { chapter: 3, value: shorten(skill.name), text: `Your go-to skill, used ${number(skill.count)} times.` },
+    skill?.count >= 3 && { chapter: 3, value: shorten(skill.name), text: leads(report.skills.top, 'count') ? `Your go-to skill, used ${number(skill.count)} times.` : `Tied for your top skill, at ${number(skill.count)} uses.` },
     streak?.days >= 3 && { chapter: 1, value: `${number(streak.days)} days`, text: `Your longest streak, ${day(streak.first)} to ${day(streak.last)}.` },
     record >= 3 && { chapter: 3, value: `${number(record)} subagents`, text: 'Your record in one session.' },
     length && (length.change >= 1.2 || length.change <= 0.8) &&
       { chapter: 1, value: `${number(length.from)} → ${number(length.to)}`, text: `Words in your average message, ${length.range}.` },
-    connector.share && !connector.caveat && connector.top[0].calls >= 20 &&
+    connector.share && !connector.caveat && leads(connector.top, 'calls') && connector.top[0].calls >= 20 &&
       { chapter: 0, value: shorten(connector.top[0].name), text: `Your top connector, with ${connector.share} of the calls.` },
     session?.minutes >= 60 && { chapter: 1, value: duration(session.minutes), text: `Your longest session, on ${day(session.date)}.` },
     unused >= 5 && { chapter: 0, value: `${number(unused)} skills`, text: 'Installed and never used.' },
