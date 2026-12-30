@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 // frustrated: anger, blame, sarcasm or exasperation aimed at the agent or the work.
 // aside: text that was pasted or quoted and is not addressed to the agent.
 // Labels were set before any model ran. Never train on this file. Only the
-// last set, independent, is a clean check. The others guided development.
+// last set, final, is a clean check. The others guided development.
 
 // Messages that this project already used in test/score.test.mjs and in the
 // twelve-message review set. Written before the tone model existed.
@@ -105,8 +105,11 @@ export const heldOut = [
 
 const read = (name) => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
 
-// Two sets written by a different language model from the label definitions
-// alone. The first showed weak spots and then guided development. The second
-// was scored once, after the tone model was frozen.
+// These sets were written by other language models from the label definitions
+// alone. The first three showed weak spots and then guided development, so
+// they flatter the model. The last was scored once, after the model was frozen.
 export const reviewed = read('tone-reviewed.json');
 export const independent = read('tone-independent.json');
+// Only calm criticism (neutral) and irritation (frustrated): the hardest pair.
+export const criticism = read('tone-criticism.json');
+export const final = read('tone-final.json');

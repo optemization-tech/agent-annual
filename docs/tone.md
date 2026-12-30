@@ -15,8 +15,8 @@ A small model on your computer reads each message you wrote and gives it one lab
 1. Fenced code, quoted lines, tagged blocks, logs, code, tables, letters, chats and mail are removed first. If nothing is left, the message counts as pasted.
 2. The rest is split at sentence ends into pieces of at most 60 words or 400 characters.
 3. A message with more than six pieces keeps its first three and last three.
-4. For a message with several pieces, the clearest kind or frustrated piece sets the label if the model is at least 70% sure. Otherwise the message is neutral.
-5. The model abstains below 50% confidence, or below 65% for frustrated. These messages stay unrated.
+4. For a message with several pieces, the clearest kind or frustrated piece sets the label if the model is sure enough: 70% for kind, 80% for frustrated. Otherwise the message is neutral, unless the model doubts that too.
+5. The model abstains below 50% confidence, or below 80% for frustrated. Calm criticism can look like frustration, so that label needs more proof. These messages stay unrated.
 
 ## When a score appears
 
@@ -47,6 +47,6 @@ The score is a joke with rules. It does not compare you with other people.
 
 The encoder is [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (MIT), pinned by commit and SHA-256 in `src/tone/model.mjs`. It turns text into numbers. A small layer in `src/tone/head.json` turns those numbers into a label. That layer was trained on the fictional messages in `training/`.
 
-Run `node scripts/check-tone.mjs --set independent` to see how often the model agrees with fictional labels it never trained on. The last result was 99 of 111. Real messages can be harder. Expect mistakes with sarcasm, pasted prose and very short messages.
+Run `node scripts/check-tone.mjs --set final` to see how often the model agrees with fictional labels it never trained on. When the model was frozen, the result was 123 of 149. It called 3 of 83 neutral messages frustrated and found 18 of 25 frustrated ones. Real messages can be harder. Expect mistakes with strict rules, calm criticism, sarcasm, pasted prose and very short messages.
 
 Run `node scripts/train-tone.mjs` to rebuild the layer. Never put real chat history in `training/` or `test/`.

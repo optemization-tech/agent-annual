@@ -1,5 +1,10 @@
 // Fictional training messages for the tone layer. No real chat history.
 // The checks in test/fixtures/tone.mjs stay out of this file.
+import { readFileSync } from 'node:fs';
+
+// Calm criticism next to real irritation, so the model learns the difference.
+const critical = JSON.parse(readFileSync(new URL('tone-critical.json', import.meta.url), 'utf8'));
+
 const list = (text) => text.trim().split('\n').map((line) => line.trim()).filter(Boolean);
 
 export const warm = list(`
@@ -963,6 +968,7 @@ export function trainingSet() {
   const add = (text, label) => rows.push({ text, label });
   const lists = { warm, neutral, curt, frustrated, aside };
   for (const [label, texts] of Object.entries(lists)) for (const text of texts) add(text, label);
+  for (const { text, label } of critical) add(text, label);
   const requests = neutral.filter((text) => text.split(' ').length >= 6);
   const pick = (items, index) => items[index % items.length];
   const tonal = (items) => items.filter((text) => text.split(' ').length >= 3);

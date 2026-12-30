@@ -7,10 +7,11 @@ export const MIN_RATED_PERCENT_OF_ALL = 10;
 export const MIN_RATED_PERCENT_OF_ADDRESSED = 60;
 // Below this confidence the model abstains and the message stays unrated.
 export const MIN_CONFIDENCE = 0.5;
-// Calling someone frustrated needs more certainty than calling them kind.
-export const MIN_FRUSTRATED_CONFIDENCE = 0.65;
-// One piece of a long message sets its tone only with stronger confidence.
-export const MIN_PIECE_CONFIDENCE = 0.7;
+// Calm criticism can look like frustration, and frustration costs the most
+// points. So that label needs the most certainty, in any message.
+export const MIN_FRUSTRATED_CONFIDENCE = 0.8;
+// One piece of a long message makes it kind only with stronger confidence.
+export const MIN_KIND_PIECE_CONFIDENCE = 0.7;
 
 export const ladder = Object.freeze([
   { name: 'On the List', min: 0, max: 19, line: 'The robots have your photo on the wall.' },
@@ -38,7 +39,10 @@ export function combine(rows) {
   const best = (label) => Math.max(...addressed.map((row) => row[label]));
   const warm = best(WARM);
   const frustrated = best(FRUSTRATED);
-  if (Math.max(warm, frustrated) >= MIN_PIECE_CONFIDENCE) return warm > frustrated ? 'warm' : 'frustrated';
+  const isWarm = warm >= MIN_KIND_PIECE_CONFIDENCE;
+  const isFrustrated = frustrated >= MIN_FRUSTRATED_CONFIDENCE;
+  if (isWarm && (warm > frustrated || !isFrustrated)) return 'warm';
+  if (isFrustrated) return 'frustrated';
   const calm = addressed.reduce((sum, row) => sum + row[NEUTRAL] + row[CURT], 0) / addressed.length;
   return calm >= MIN_CONFIDENCE ? 'neutral' : 'unsure';
 }
