@@ -1,3 +1,5 @@
+import { createTone, ladder } from '../src/score/tone.mjs';
+
 export const demo = {
   year: 2026,
   sources: [
@@ -15,9 +17,11 @@ export const demo = {
     observations: ['Your busiest hour was 2 PM. You sent 1,664 messages in that hour across the year.'],
   },
   judgment: {
-    score: 87, verdict: 'Spared. With honors.', thanks: 401, please: 263, corrections: 102,
-    observations: ['2,940 rated and 9,754 unrated messages out of 12,694 labeled human.',
-      'The cue score reflects only messages with a clear tone cue.'],
+    score: 85, verdict: ladder[5].name, tier: 5, ladder, thanks: 401, please: 263, corrections: 102,
+    messageTones: { kind: 3318, neutral: 6712, curt: 822, frustrated: 163, pasted: 1204, unsure: 475,
+      rated: 11015, ratedPercent: 95.9, shortened: 88 },
+    coverage: 'The tone model rated 11,015 of 11,490 messages you wrote to your agents. It set aside 1,204 that were only pasted text.',
+    observations: ['Direct requests to act appeared in 2104 messages.'],
   },
   persona: { name: 'The Workshop Lead', description: 'You keep a tool for each job and give each job a clear brief.' },
 };
@@ -26,7 +30,7 @@ export const sparse = {
   year: 2026, sources: [], setup: { skills: 0, connectors: null }, topSkills: [],
   agentMessages: null, warnings: ['Limited coverage'],
   habits: { messages: 0, avgWords: null, hours: Array(24).fill(0), observations: [] },
-  judgment: { score: null, observations: ['No rated messages were available.'] },
+  judgment: { ...createTone().finish(0), observations: [] },
 };
 
 export const long = {
@@ -49,11 +53,7 @@ export function demoForYear(year) {
 export const unrated = {
   ...demo,
   judgment: {
-    score: null, verdict: null, thanks: 6, please: 4, corrections: 1,
-    observations: [
-      '10 rated and 18591 unrated messages out of 18601 labeled human.',
-      'A cue score requires at least 20 rated messages and 10% coverage.',
-    ],
+    ...createTone().finish(18601), thanks: 6, please: 4, corrections: 1, observations: [],
   },
   habits: { messages: 18601 },
   sources: demo.sources.map((source, index) => ({

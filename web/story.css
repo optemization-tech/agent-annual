@@ -72,7 +72,8 @@ body { margin: 0; }
 .aa-right { grid-column: 3; grid-row: 1; }
 .aa-shell[data-step="0"] .aa-left { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .aa-shell[data-step="1"] .aa-right { grid-template-rows: 1.7fr 1fr; }
-.aa-shell[data-step="2"] .aa-left { grid-template-rows: 1.65fr 1fr; }
+.aa-shell[data-step="2"] .aa-left { grid-template-rows: 1fr auto; }
+.aa-shell[data-step="2"] .aa-right { grid-template-rows: repeat(3, 1fr) auto; }
 .aa-shell[data-step="4"] .aa-left { grid-template-rows: 1.3fr 1fr; }
 .aa-tile {
   position: relative;
@@ -253,6 +254,18 @@ body { margin: 0; }
   animation: aa-card-in .48s cubic-bezier(.16,.7,.2,1) var(--delay) backwards;
 }
 .aa-skills span { display: block; color: #d9d7ca; font-size: 12px; margin-top: 3px; }
+.aa-ladder { list-style: none; margin: 10px 0 0; padding: 0; }
+.aa-ladder li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: #d9d3dc;
+  font-size: 13px;
+}
+.aa-ladder span { font: 600 11px/1.6 ui-monospace, monospace; white-space: nowrap; }
+.aa-ladder [aria-current] { background: var(--accent); color: #16161c; font-weight: 750; }
 .aa-shell [hidden] { display: none !important; }
 .aa-progress { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin: 9px 0 8px; }
 .aa-shell button {
@@ -306,7 +319,12 @@ body { margin: 0; }
   .aa-grid { min-height: 0; }
   .aa-rail { grid-auto-rows: minmax(0, 1fr); }
   .aa-shell[data-step="1"] .aa-right { grid-template-rows: minmax(0, 1.7fr) minmax(0, 1fr); }
-  .aa-shell[data-step="2"] .aa-left { grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .aa-shell[data-step="2"] .aa-left { grid-template-rows: minmax(0, 1fr) auto; }
+  .aa-shell[data-step="2"] .aa-right { grid-template-rows: repeat(3, minmax(0, 1fr)) auto; }
+  .aa-shell[data-step="2"] .aa-right .aa-wide p { margin-top: 6px; font-size: 12px; line-height: 1.35; }
+  .aa-shell[data-step="2"] .aa-number { font-size: clamp(22px, 5.5svh, 40px); }
+  .aa-ladder { margin-top: 6px; }
+  .aa-ladder li { padding: 3px 8px; font-size: 12px; }
   .aa-shell[data-step="4"] .aa-left { grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr); }
   .aa-hero { min-height: 0; gap: 10px; padding-block: 16px; }
   .aa-art { height: clamp(105px, 29svh, 205px); }

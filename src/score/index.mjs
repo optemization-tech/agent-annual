@@ -1,8 +1,8 @@
 import { cueNames, findEvidence, wordCount } from './evidence.mjs';
+import { createTone } from './tone.mjs';
 
 const MIN_MESSAGES = 12;
 // Product display gates, not statistical confidence estimates.
-const MIN_TONE_MESSAGES = 20;
 const MIN_PERSONA_MESSAGES = 5;
 const MIN_CUE_PERCENT = 10;
 const meetsCoverage = (count, total, minimum, percent) =>
@@ -11,14 +11,6 @@ const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
-const verdicts = [
-  'The truce is still a work in progress.',
-  'The robots penciled in a follow-up.',
-  'The robots kept a seat open for you.',
-  'The robots put in a good word.',
-  'The robots saved you a seat up front.',
-];
-
 function pickPersona(stats) {
   const { messages, courtesy, short, long, evidence, hours } = stats;
   const { gated, free, precise, advise, execute } = evidence;
@@ -42,7 +34,9 @@ function pickPersona(stats) {
   return { name: 'Still Unwritten', description: 'The available messages leave your crew card open.' };
 }
 
-export function createScorer() {
+// Pass keepText only when the local tone model will rate the messages.
+export function createScorer({ keepText = false } = {}) {
+  const tone = createTone({ keepText });
   const evidence = Object.fromEntries(cueNames.map((cue) => [cue, 0]));
   const months = Array(12).fill(0);
   const hours = Array(24).fill(0);
@@ -52,8 +46,6 @@ export function createScorer() {
   let short = 0;
   let long = 0;
   let courtesy = 0;
-  let warm = 0;
-  let sharp = 0;
 
   function onMessage({ text, at, author }) {
     if (author !== 'human' || typeof text !== 'string' || !text.trim()) return;
@@ -74,10 +66,7 @@ export function createScorer() {
     const cues = findEvidence(text);
     for (const cue of cues) evidence[cue]++;
     if (cues.includes('please') || cues.includes('thanks')) courtesy++;
-    const supportive = cues.some((cue) => ['thanks', 'please', 'patient'].includes(cue));
-    const impatient = cues.includes('impatient');
-    if (supportive && !impatient) warm++;
-    if (impatient && !supportive) sharp++;
+    tone.add(text);
   }
 
   function finish(facts) {
@@ -87,33 +76,20 @@ export function createScorer() {
       ? MONTHS[months.indexOf(peak)]
       : null;
 
-    const toneMessages = warm + sharp;
-    // Start at 50. Up to 50 points in either direction come from the balance
-    // of explicit tone cues. Each message can contribute at most one vote.
-    const score = messages >= MIN_MESSAGES && meetsCoverage(toneMessages, messages, MIN_TONE_MESSAGES, MIN_CUE_PERCENT)
-      ? Math.round(50 + 50 * (warm - sharp) / toneMessages)
-      : null;
-    const verdict = score === null ? null : verdicts[Math.min(4, Math.floor(score / 20))];
-
     const habits = { messages, avgWords, busiestMonth, hours: [...hours], observations: [] };
     if (messages) habits.observations.push(`Average length across ${messages} messages labeled human was ${avgWords} words.`);
     if (dated) habits.observations.push(`The hourly chart uses ${dated} dated messages labeled human and UTC.`);
 
     const { thanks, please, corrections } = evidence;
-    const observations = [
-      `${toneMessages} rated and ${messages - toneMessages} unrated messages out of ${messages} labeled human.`,
-      score === null
-        ? 'A cue score requires at least 20 rated messages and 10% coverage.'
-        : 'The cue score reflects only messages with a clear tone cue.',
-    ];
+    const observations = [];
     const observationsByCue = [
-      [corrections, 'Correction cues'],
+      [corrections, 'Corrections'],
       [evidence.execute, 'Direct requests to act'],
       [evidence.advise, 'Direct requests for advice'],
       [evidence.precise, 'Requests with explicit numeric limits'],
-      [evidence.patient, 'Explicit patience cues'],
-      [evidence.impatient, 'Explicit impatience cues'],
-      [evidence.gated, 'Explicit approval cues'],
+      [evidence.patient, 'Patient words'],
+      [evidence.impatient, 'Impatient words'],
+      [evidence.gated, 'Requests to wait for approval'],
       [evidence.free, 'Explicit permission to proceed'],
     ];
     for (const [count, label] of observationsByCue) {
@@ -134,10 +110,10 @@ export function createScorer() {
       agentMessages,
       warnings: warnings.map(() => 'Some source data could not be read or verified.'),
       habits,
-      judgment: { score, verdict, thanks, please, corrections, observations },
+      judgment: { ...tone.finish(messages), thanks, please, corrections, observations },
       persona: pickPersona({ messages, courtesy, short, long, evidence, hours }),
     };
   }
 
-  return { onMessage, finish };
+  return { onMessage, rate: tone.rate, finish };
 }

@@ -156,14 +156,29 @@ function habits(report) {
   ];
 }
 
+function verdicts(data) {
+  const card = tile('All verdicts', 'aa-wide aa-verdicts');
+  const list = element('ol', 'aa-ladder');
+  for (const [index, tier] of [...(data.ladder ?? [])].entries()) {
+    const item = element('li', '', tier.name);
+    if (index === data.tier) item.setAttribute('aria-current', 'true');
+    item.append(element('span', '', `${tier.min}–${tier.max}`));
+    list.prepend(item);
+  }
+  card.append(list);
+  return card;
+}
+
 function judgment(report) {
   const data = report.judgment ?? {};
   return [
     hero('Judgment Day', data.score == null ? 'No verdict yet.' : data.verdict || 'Your verdict',
-      data.score == null ? 'Too few clear tone cues for a score.' : 'A playful score based only on matched messages.'),
-    metric('Cue score out of 100', data.score, 'Unrated'), metric('Please cues', data.please),
-    metric('Thanks cues', data.thanks), metric('Correction cues', data.corrections),
-    observations('Evidence coverage', data.observations),
+      data.score == null ? 'These are the verdicts you could get.' :
+        data.ladder?.[data.tier]?.line || 'A playful score for how you talk to your agents.'),
+    metric('Score out of 100', data.score, 'Unrated'), metric('Messages with a please', data.please),
+    metric('Messages with a thank-you', data.thanks), metric('Corrections', data.corrections),
+    observations('What went into it', [data.coverage, ...(data.observations ?? [])].filter(Boolean)),
+    verdicts(data),
   ];
 }
 
@@ -223,7 +238,7 @@ export function render(root, report, actions = {}) {
   const columns = [
     [[1, 2, 3, 4, 5, 6], [7]],
     [[1, 2, 3], [4, 5]],
-    [[1, 5], [2, 3, 4]],
+    [[1, 6], [2, 3, 4, 5]],
     [[1, 2], [3]],
     [[1, 2], [3, 4]],
   ];
