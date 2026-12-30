@@ -32,8 +32,8 @@ try {
     await scorer.rate(classifier);
     const { habits, judgment } = scorer.finish(facts);
     console.log(`Rated in ${seconds(rating)} s.`);
-    const { score, verdict, messageTones, thanks, please, corrections } = judgment;
-    console.log(JSON.stringify({ messages: habits.messages, messageTones, score, verdict, thanks, please, corrections }, null, 2));
+    const { score, verdict, messageTones } = judgment;
+    console.log(JSON.stringify({ messages: habits.messages, messageTones, score, verdict }, null, 2));
   } else {
     const sets = await import('../test/fixtures/tone.mjs');
     for (const name of values.set ?? ['existing', 'heldOut']) {

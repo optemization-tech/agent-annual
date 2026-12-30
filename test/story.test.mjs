@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { displayReport } from '../src/score/names.mjs';
-import { demo, demoForYear, long, sparse, unrated } from '../web/demo-data.mjs';
+import { demo, demoForYear, loaded, long, sparse, unrated } from '../web/demo-data.mjs';
 import * as find from '../web/findings.mjs';
 
 const everything = report => JSON.stringify([
-  find.skillFindings(report.skills), find.connectorFindings(report.connectors), find.subagentFindings(report.subagents),
+  { ...find.skillFindings(report.skills), list: find.skillUse(report.skills).list.map(({ label }) => label) },
+  find.connectorFindings(report.connectors), find.subagentFindings(report.subagents),
   find.setupFindings(report), find.toolYear(report.sources, report.year), find.lengthTrend(report.habits.messageLength),
-  find.verdictFindings(report.judgment), find.manners(report.judgment), find.toneFindings(report.judgment.messageTones),
-  find.crewNotes(report.skills.top), find.highlights(report),
+  find.verdictFindings(report.judgment), find.toneFindings(report.judgment.messageTones),
+  find.kindByMonth(report.judgment.messageTones ?? {}), find.kindByTool(report.judgment.messageTones ?? {}),
+  find.crewNotes(report.skills), find.highlights(report), report.persona,
 ]);
 
 test('setup leaves out dropped metrics and explains hook events', () => {
@@ -63,7 +65,7 @@ test('the ladder has a place only with a score', () => {
 
 test('tone labels use plain words, largest first', () => {
   const { headline, labels } = find.toneFindings(demo.judgment.messageTones);
-  assert.equal(headline, '30% of your rated messages were kind.');
+  assert.equal(headline, 'You were kind 30% of the time.');
   assert.deepEqual(labels.map(({ name }) => name), ['Neutral', 'Kind', 'Curt', 'Frustrated']);
   const none = { kind: 0, neutral: 50, curt: 0, frustrated: 0, rated: 50 };
   assert.match(find.toneFindings(none).headline, /^None/);
@@ -80,10 +82,10 @@ test('the Annual picks up to six findings and never pads a thin year', () => {
 test('hidden names leave no real name in any finding', () => {
   const hidden = everything(displayReport({ ...demo, namesHidden: true }));
   for (const { name } of [...demo.skills.top, ...demo.connectors.top, ...demo.subagents.top]) {
-    assert.ok(!hidden.includes(`"${name}"`) && !hidden.includes(`${name} `), name);
+    for (const text of [name, find.readable(name)]) assert.ok(!hidden.includes(`"${text}"`) && !hidden.includes(`${text} `), text);
   }
   assert.match(hidden, /Skill 1/);
-  assert.match(everything(demo), /release-notes/);
+  assert.match(everything(demo), /Release notes/);
 });
 
 test('ties, single items and unnamed calls get true sentences', () => {
@@ -108,10 +110,54 @@ test('every chapter is drawn from the display report and never says cue', async 
   assert.doesNotMatch(source, /\bcues?\b/i);
 });
 
+test('file reads never lead, unless the history has no call at all', () => {
+  const read = { name: 'reader', count: 163, inferred: 163, first: '2026-01', last: '2026-12' };
+  const mixed = { name: 'pack:grill-me', count: 8, inferred: 5, first: '2026-03', last: '2026-04' };
+  const report = { skills: { top: [read, mixed] } };
+  assert.deepEqual(find.skillUse(report.skills).list.map(({ label, uses }) => [label, uses]), [['Grill me', 3]]);
+  assert.equal(find.skillFindings(report.skills).headline, 'Grill me was your go-to.');
+  assert.equal(find.highlights(report)[0].value, 'Grill me');
+  assert.doesNotMatch(JSON.stringify([find.crewNotes(report.skills), find.highlights(report)]), /reader/i);
+
+  assert.equal(find.skillFindings({ top: [read] }).headline, 'Reader was loaded by your agents the most.');
+  assert.ok(!JSON.stringify(find.highlights(loaded)).includes('Release notes'));
+});
+
+test('names read as words, keep their acronyms and never cut inside a word', () => {
+  assert.deepEqual(['grill-me', 'pack:ce_code_review', 'tdd', 'orca-cli', 'Skill 1'].map(find.readable),
+    ['Grill me', 'Ce code review', 'TDD', 'Orca CLI', 'Skill 1']);
+  assert.deepEqual(['generalPurpose', 'pack:general-purpose', 'Explore', 'default', 'Subagent 1'].map(find.helperName),
+    ['General purpose', 'General purpose', 'Explore', 'Unnamed helper', 'Subagent 1']);
+  assert.equal(find.shorten('Quarterly inventory reconciliation', 24), 'Quarterly inventory…');
+  assert.equal(find.subagentFindings({ top: [{ name: 'default', runs: 9 }, { name: 'Explore', runs: 2 }] }).lead,
+    'Your busiest helpers had no name.');
+});
+
+test('kind messages by month and by tool need enough rated messages', () => {
+  assert.equal(find.kindByMonth(demo.judgment.messageTones).headline, 'August was your kindest month.');
+  assert.equal(find.kindByTool(demo.judgment.messageTones).headline, 'You were kindest to Claude Code.');
+  const month = (number, rated, kind) => ({ month: `2026-0${number}`, rated, kind });
+  assert.equal(find.kindByMonth({ months: [month(1, 5, 5), month(2, 40, 10)] }), null);
+  assert.equal(find.kindByMonth({ months: [month(1, 40, 10), month(2, 40, 10)] }).headline, 'No single month was the kindest.');
+  assert.equal(find.kindByTool({ tools: [{ name: 'Codex', rated: 400, kind: 90 }] }), null);
+  const { months, tools, rated, kind } = demo.judgment.messageTones;
+  for (const list of [months, tools]) {
+    assert.deepEqual([list.reduce((sum, entry) => sum + entry.rated, 0), list.reduce((sum, entry) => sum + entry.kind, 0)], [rated, kind]);
+  }
+});
+
 test('sample reports use schema version 2, plain copy and the selected year', () => {
-  for (const report of [demo, sparse, long, unrated]) {
+  for (const report of [demo, sparse, long, unrated, loaded]) {
     assert.equal(report.schemaVersion, 2);
     assert.doesNotMatch(everything(report), /\bcues?\b|undefined|NaN|!/i);
   }
   assert.equal(find.toolYear(demoForYear(2025).sources, 2025).rows[0].left, find.toolYear(demo.sources, 2026).rows[0].left);
+});
+
+test('sample skills are in the order that the reader writes', () => {
+  for (const report of [demo, loaded]) {
+    const uses = find.skillUse(report.skills).list.map(skill => skill.uses);
+    assert.deepEqual(uses, [...uses].sort((a, b) => b - a));
+  }
+  assert.doesNotMatch(loaded.persona.description, /skills/);
 });

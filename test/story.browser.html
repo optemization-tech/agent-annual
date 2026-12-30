@@ -6,6 +6,7 @@
 <script type="module">
   import { render } from '../web/story.mjs';
   import { demo } from '../web/demo-data.mjs';
+  import { helperName, readable } from '../web/findings.mjs';
 
   const report = {
     year: 2026,
@@ -47,13 +48,12 @@
       render(root, {
         ...report,
         judgment: {
-          score: null, thanks: 4, please: 2, corrections: 1,
-          observations: ['You gave a direct order in 6 messages.'],
+          score: null,
           coverage: 'No score this year. The tone model was sure about 6 of your 40 messages, and that is too few.',
         },
       });
       root.querySelectorAll('.aa-chapter')[2].click();
-      for (const text of ['No verdict yet.', 'No score this year.', 'in 6 messages', 'On the List']) {
+      for (const text of ['No verdict yet.', 'No score this year.', '6 of your 40 messages', 'On the List']) {
         if (!root.textContent.includes(text)) throw new Error('Missing unrated evidence: ' + text);
       }
       if (root.querySelector('.aa-ladder [aria-current]')) throw new Error('A ladder without a score has a marker.');
@@ -75,7 +75,7 @@
       hidden.querySelectorAll('.aa-chapter')[index].click();
       const html = hidden.innerHTML.replace(/data:image[^"]+/g, '');
       for (const { name } of [...demo.skills.top, ...demo.connectors.top, ...demo.subagents.top]) {
-        if (html.includes(`>${name}`) || html.includes(`"${name}"`)) throw new Error('A hidden name shows: ' + name);
+        if ([name, readable(name), helperName(name)].some(text => html.includes(`>${text}`) || html.includes(`"${text}"`))) throw new Error('A hidden name shows: ' + name);
       }
       if (/\bcues?\b/i.test(hidden.textContent)) throw new Error('A chapter says cue.');
     }

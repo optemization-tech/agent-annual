@@ -113,12 +113,14 @@ test('without the model the ladder shows, no text is kept and no score appears',
 
 test('rated reports carry counts only and never use the word cue', async () => {
   const scorer = createScorer({ keepText: true });
-  for (let i = 0; i < 80; i++) scorer.onMessage({ text: `warm fixture-private-x019 ${i}`, author: 'human' });
+  for (let i = 0; i < 80; i++) scorer.onMessage({ text: `warm fixture-private-x019 ${i}`, author: 'human', source: 'Codex', at: '2026-05-10T12:00:00Z' });
   scorer.onMessage({ text: 'warm from an agent', author: 'agent' });
   await scorer.rate(fake);
   const report = scorer.finish(facts);
   assert.equal(report.judgment.score, 100);
   assert.equal(report.judgment.messageTones.kind, 80);
+  assert.deepEqual(report.judgment.messageTones.months, [{ month: '2026-05', rated: 80, kind: 80, frustrated: 0 }]);
+  assert.deepEqual(report.judgment.messageTones.tools, [{ name: 'Codex', rated: 80, kind: 80, frustrated: 0 }]);
   assert.doesNotMatch(JSON.stringify(report), /fixture-private|\bcues?\b/iu);
 });
 

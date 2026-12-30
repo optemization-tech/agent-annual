@@ -89,7 +89,7 @@ the local command.
 
 History text is processed in memory. The local reader has no uploads,
 analytics, or remote assets. Saved images show the visible recap, which uses
-aggregate facts, fixed observation text, and the names of your skills,
+aggregate facts and the names of your skills,
 connectors, and subagents. See the [report schema](docs/report-schema.md). Image
 copy requires browser clipboard support. PNG downloads and wallpaper are
 available from the recap.

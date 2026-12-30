@@ -49,12 +49,15 @@ export function start() {
   let year = currentYear;
 
   function finish(report, isDemo = false, diagnostics = []) {
-    const notes = diagnostics.filter(note => note !== cursorMissingDates);
+    // The note about Cursor belongs on screen only when Cursor is on screen.
+    const cursorNote = diagnostics.includes(cursorMissingDates) && report.sources.some(({ name }) => name === 'Cursor')
+      ? cursorMissingDates : undefined;
+    const notes = diagnostics.filter(note => note !== cursorNote);
     const actions = {
       download: downloadImage,
       wallpaper: downloadWallpaper,
       sample: isDemo,
-      coverageNote: diagnostics.includes(cursorMissingDates) ? cursorMissingDates : undefined,
+      coverageNote: cursorNote,
       ...(notes.length ? { showImportNotes: () => openImportNotes(notes) } : {}),
       restart: () => {
         inputs.length = 0;

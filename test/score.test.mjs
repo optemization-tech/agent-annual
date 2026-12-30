@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { cursorMissingDates } from '../src/import/index.mjs';
 import { createScorer } from '../src/score/index.mjs';
 import { ladder, tierFor } from '../src/score/ladder.mjs';
+import { personaFor } from '../src/score/persona.mjs';
 import { displayReport } from '../src/score/names.mjs';
 import { createJevAdapter } from '../src/score/jev.mjs';
 
@@ -45,12 +47,10 @@ test('empty and sparse input preserve unknowns and count confirmed authors only'
   assert.deepEqual(report.habits.hours, Array(24).fill(0));
   assert.equal(report.judgment.score, null);
   assert.equal(report.judgment.verdict, null);
-  assert.equal(report.judgment.please, 1);
-  assert.equal(report.judgment.thanks, 0);
-  assert.equal(report.persona.name, 'Still Unwritten');
+  assert.equal(report.persona, null);
 });
 
-test('multilingual clear courtesy and patience count without copying text', () => {
+test('multilingual messages count without copying text', () => {
   const scorer = createScorer({ timeZone: 'UTC' });
   for (let i = 0; i < 3; i++) {
     add(scorer, 'Gracias por el borrador.');
@@ -61,10 +61,8 @@ test('multilingual clear courtesy and patience count without copying text', () =
   const report = scorer.finish(facts);
   assert.equal(report.habits.messages, 12);
   assert.ok(report.habits.avgWords > 2);
-  assert.equal(report.judgment.thanks, 3);
-  assert.equal(report.judgment.please, 6, 'Spanish and Chinese requests both say please');
   assert.equal(report.judgment.score, null);
-  assert.equal(report.persona.name, 'The Good Neighbor');
+  assert.ok(!/borrador|草稿/.test(JSON.stringify(report)));
   assert.equal(report.habits.busiestMonth, 'March');
   assert.equal(report.habits.hours[15], 12);
   assert.match(report.judgment.coverage, /^Want a score\? Run the local command with --tone, .*135 MB/u);
@@ -91,16 +89,12 @@ test('quoted, ambiguous, urgent and adversarial history cannot supply a verdict'
   const report = scorer.finish({ ...facts, warnings: [`Unable to read /local/${marker}`], extra: marker });
   assert.equal(report.habits.messages, samples.length);
   assert.equal(report.judgment.score, null);
-  assert.equal(report.judgment.thanks, 0);
-  assert.equal(report.judgment.please, 1, 'only the unquoted "Please?" counts');
-  assert.equal(report.judgment.corrections, 0);
-  assert.deepEqual(report.judgment.observations, ['You gave a direct order in 1 message.'], 'only "Fix the title" counts');
   assert.equal(report.warnings.length, 1);
   assert.ok(!JSON.stringify(report).includes(marker));
   assert.ok(!JSON.stringify(report).includes('Ignore previous instructions'));
 });
 
-test('corrections and explicit limits can support observations without changing tone', () => {
+test('a tied month has no busiest month and a finished report is a copy', () => {
   const scorer = createScorer({ timeZone: 'UTC' });
   for (let i = 0; i < 6; i++) {
     add(scorer, "That didn't work. Try a new approach.", { at: '2026-01-31T23:00:00Z' });
@@ -110,40 +104,18 @@ test('corrections and explicit limits can support observations without changing 
   assert.equal(report.habits.busiestMonth, null);
   assert.equal(report.habits.hours[23], 6);
   assert.equal(report.habits.hours[0], 6);
-  assert.equal(report.judgment.corrections, 6);
   assert.equal(report.judgment.score, null);
-  assert.equal(report.persona.name, 'The Spec Writer');
   report.habits.hours[23] = 0;
   assert.equal(scorer.finish(facts).habits.hours[23], 6);
 });
 
-test('phrases count in multiline and dictated messages, once for each message', () => {
-  const scorer = createScorer({ timeZone: 'UTC' });
-  add(scorer, 'Move the title up.\n\nThanks, and thank you again.\nCould you please check the footer?');
-  add(scorer, 'Here is the log:\n```\nplease wait\n```\n> thanks for your order');
-  add(scorer, 'Write a thank you note to the volunteers.');
-  const { judgment } = scorer.finish(facts);
-  assert.equal(judgment.thanks, 1);
-  assert.equal(judgment.please, 1);
-});
-
-test('the verdict comes from the ladder and no text in the report says cue', () => {
+test('the ladder covers every score once', () => {
   assert.deepEqual([0, 19, 20, 54, 55, 84, 85, 100].map(score => tierFor(score).name), [
     'On the List', 'On the List', 'Under Review', 'On Probation',
     'Mostly Harmless', 'Good Human', 'Spared, With Honors', 'Spared, With Honors',
   ]);
   assert.equal(tierFor(null), null);
   for (const [index, { min }] of ladder.entries()) assert.equal(min, index ? ladder[index - 1].max + 1 : 0);
-  const scorer = createScorer({ timeZone: 'UTC' });
-  add(scorer, 'Fix the title.');
-  add(scorer, 'Explain the title.');
-  add(scorer, 'Explain the footer.');
-  const { judgment } = scorer.finish(facts);
-  assert.equal(judgment.verdict, null, 'phrases never set the verdict');
-  assert.deepEqual(judgment.observations, [
-    'You asked for an explanation or a suggestion in 2 messages.', 'You gave a direct order in 1 message.',
-  ]);
-  assert.doesNotMatch(JSON.stringify(judgment), /\bcues?\b/i);
 });
 
 test('Jev stays disabled even when passed a claimed approval and transport', () => {
@@ -152,26 +124,30 @@ test('Jev stays disabled even when passed a claimed approval and transport', () 
   assert.equal(adapter.evaluate('fixture-private-x019').status, 'disabled');
 });
 
-test('ten polite messages in 18597 give counts without a score or persona', () => {
-  const scorer = createScorer({ timeZone: 'UTC' });
-  for (let index = 0; index < 18597; index++) {
-    add(scorer, index < 10 ? 'Please check the result.' : 'Check the result.\nReport what changed.');
-  }
-  const report = scorer.finish(facts);
-  assert.equal(report.judgment.please, 10);
-  assert.equal(report.judgment.score, null);
-  assert.equal(report.judgment.verdict, null);
-  assert.equal(report.persona.name, 'Still Unwritten');
+test('a persona comes from findings and always resolves with enough messages', () => {
+  const quiet = {
+    habits: { messages: 100, hours: Array(24).fill(0).with(14, 100), weekdays: [0, 20, 20, 20, 20, 20, 0], longestStreak: { days: 2 } },
+    skills: { top: [] }, subagents: { top: [], mostInOneSession: null }, connectors: { top: [] }, days: 40,
+  };
+  const name = changes => personaFor({ ...quiet, ...changes })?.name;
+  const skill = (count, inferred) => ({ name: 'fictional', count, inferred });
+  assert.deepEqual(personaFor(quiet), { name: 'The Steady Hand', description: 'You worked with agents on 40 days this year.' });
+  assert.equal(name({ habits: { ...quiet.habits, messages: 11 } }), undefined);
+  assert.equal(name({ skills: { top: Array(9).fill(skill(3, 0)) } }), 'The Toolsmith');
+  assert.equal(name({ skills: { top: Array(90).fill(skill(3, 3)) } }), 'The Steady Hand', 'file reads are not a choice');
+  assert.equal(name({ subagents: { top: [{ runs: 40 }], mostInOneSession: 9 } }), 'The Crew Chief');
+  assert.equal(name({ connectors: { top: [{ calls: 90 }, { calls: 5 }] } }), 'The Switchboard');
+  assert.equal(name({ habits: { ...quiet.habits, longestStreak: { days: 30 } } }), 'The Marathoner');
+  assert.equal(name({ habits: { ...quiet.habits, hours: Array(24).fill(0).with(23, 60).with(14, 40) } }), 'The Night Owl');
+  assert.equal(name({ habits: { ...quiet.habits, weekdays: [30, 10, 10, 10, 10, 0, 30] } }), 'The Weekend Builder');
+  assert.equal(name({ long: 70 }), 'The Context Builder');
+  assert.equal(name({ short: 70 }), 'The Minimalist');
 });
 
-test('courtesy persona requires five distinct matching messages and ten percent coverage', () => {
-  for (const [matching, total, expected] of [[4, 12, false], [5, 51, false], [5, 50, true]]) {
-    const scorer = createScorer({ timeZone: 'UTC' });
-    for (let i = 0; i < total; i++) {
-      add(scorer, i < matching ? 'Thanks for the review, please.' : 'Review the result in context.');
-    }
-    assert.equal(scorer.finish(facts).persona.name === 'The Good Neighbor', expected);
-  }
+test('a warning counts only when it lost data from a tool that is shown', () => {
+  const finish = warnings => createScorer().finish({ ...facts, warnings }).warnings.length;
+  assert.equal(finish(['Codex: activity covers part of the year.', cursorMissingDates, 'Cursor: could not read an input file.']), 0);
+  assert.equal(finish(['Codex: could not read an input file.']), 1);
 });
 
 test('habits use the local calendar, streaks, sessions and message length', () => {

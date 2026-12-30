@@ -1,4 +1,5 @@
 import { ladder } from '../src/score/ladder.mjs';
+import { personaFor } from '../src/score/persona.mjs';
 import { createTone } from '../src/score/tone.mjs';
 
 export const demo = {
@@ -18,15 +19,17 @@ export const demo = {
       { name: 'weekly-digest', count: 38, inferred: 0, first: '2026-05', last: '2026-12' },
       { name: 'imagegen', count: 29, inferred: 0, first: '2026-05', last: '2026-12' },
       { name: 'slide-polish', count: 22, inferred: 0, first: '2026-08', last: '2026-11' },
-      { name: 'spreadsheet', count: 17, inferred: 4, first: '2026-06', last: '2026-12' },
+      { name: 'spreadsheet', count: 17, inferred: 1, first: '2026-06', last: '2026-12' },
       { name: 'interview-prep', count: 14, inferred: 0, first: '2026-09', last: '2026-10' },
       { name: 'pdf', count: 12, inferred: 0, first: '2026-08', last: '2026-10' },
       { name: 'trip-planner', count: 9, inferred: 0, first: '2026-07', last: '2026-07' },
       { name: 'inbox-sweep', count: 8, inferred: 0, first: '2026-11', last: '2026-12' },
       { name: 'recipe-box', count: 5, inferred: 0, first: '2026-10', last: '2026-11' },
       { name: 'garden-log', count: 2, inferred: 0, first: '2026-06', last: '2026-06' },
+      // Agents read this one by themselves, so it never ranks.
+      { name: 'style-guide', count: 90, inferred: 90, first: '2026-04', last: '2026-12' },
     ],
-    used: 12, installed: 41, neverUsed: 29,
+    used: 13, installed: 41, neverUsed: 28,
   },
   connectors: {
     top: [
@@ -65,21 +68,33 @@ export const demo = {
     observations: ['Your busiest hour was 2 PM, local time.', 'Tuesday was your busiest day of the week.', 'Your longest streak was 19 days in a row.'],
   },
   judgment: {
-    score: 85, verdict: ladder[5].name, tier: 5, ladder, thanks: 401, please: 263, corrections: 102,
+    score: 85, verdict: ladder[5].name, tier: 5, ladder,
     messageTones: {
       kind: 3318, neutral: 6712, curt: 822, frustrated: 163, pasted: 1204, unsure: 475,
       rated: 11015, ratedPercent: 95.9, shortened: 88,
+      months: [
+        { month: '2026-02', rated: 163, kind: 36, frustrated: 2 },
+        { month: '2026-03', rated: 524, kind: 125, frustrated: 8 },
+        { month: '2026-04', rated: 712, kind: 191, frustrated: 11 },
+        { month: '2026-05', rated: 791, kind: 228, frustrated: 12 },
+        { month: '2026-06', rated: 906, kind: 253, frustrated: 13 },
+        { month: '2026-07', rated: 980, kind: 293, frustrated: 14 },
+        { month: '2026-08', rated: 1054, kind: 399, frustrated: 16 },
+        { month: '2026-09', rated: 1293, kind: 399, frustrated: 19 },
+        { month: '2026-10', rated: 1477, kind: 427, frustrated: 22 },
+        { month: '2026-11', rated: 1827, kind: 582, frustrated: 27 },
+        { month: '2026-12', rated: 1288, kind: 385, frustrated: 19 },
+      ],
+      tools: [
+        { name: 'Claude Code', rated: 5702, kind: 1939, frustrated: 63 },
+        { name: 'Codex', rated: 4310, kind: 1121, frustrated: 82 },
+        { name: 'Cursor', rated: 1003, kind: 258, frustrated: 18 },
+      ],
     },
-    observations: [
-      'You gave a direct order in 2,104 messages.',
-      'You asked for an explanation or a suggestion in 486 messages.',
-      'You asked them to check with you first in 57 messages.',
-      'You told them to take their time in 12 messages.',
-    ],
     coverage: 'The tone model rated 11,015 of the 11,490 messages you wrote to your agents. It set aside 1,204 with only pasted text.',
   },
-  persona: { name: 'The Workshop Lead', description: 'You keep a tool for each job and give each job a clear brief.' },
 };
+demo.persona = personaFor({ ...demo, days: 201 });
 
 const drop = reason => ({ count: null, busiestMonth: null, drop: true, reason });
 
@@ -99,9 +114,9 @@ export const sparse = {
     longestMessageWords: null, messageLength: [], observations: [],
   },
   judgment: {
-    ...createTone().finish(0), thanks: 0, please: 0, corrections: 0, observations: [],
+    ...createTone().finish(0),
   },
-  persona: { name: 'Still Unwritten', description: 'The available messages leave your crew card open.' },
+  persona: null,
 };
 
 export const long = {
@@ -123,7 +138,7 @@ export const long = {
     top: demo.subagents.top.map(entry => ({ ...entry, name: `fictional-toolkit:workshop:${entry.name}` })),
   },
   rules: { ...drop('No single month stands out for rule edits in the history.'), count: 16 },
-  persona: { ...demo.persona, name: 'The Meticulous Keeper of the Workshop Inventory' },
+  persona: { name: 'The Weekend Builder', description: '100% of your messages went out on a weekend.' },
 };
 
 export function demoForYear(year) {
@@ -138,7 +153,13 @@ export function demoForYear(year) {
 export const unrated = {
   ...demo,
   judgment: {
-    ...createTone().finish(demo.habits.messages), thanks: 6, please: 4, corrections: 1,
-    observations: demo.judgment.observations,
+    ...createTone().finish(demo.habits.messages),
   },
 };
+
+// A history with file reads and no skill calls, as Codex writes it.
+export const loaded = {
+  ...demo,
+  skills: { ...demo.skills, top: demo.skills.top.slice(0, 6).map(skill => ({ ...skill, inferred: skill.count })) },
+};
+loaded.persona = personaFor({ ...loaded, days: 201 });

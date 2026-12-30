@@ -5,7 +5,20 @@ import { classify } from './paths.mjs';
 import { cursorTime, toolCalls } from './tools.mjs';
 import { decompress } from './zstd.mjs';
 
-export const cursorMissingDates = 'Cursor: some messages lack reliable dates and were excluded.';
+// These describe the dates found. Nothing was lost.
+const partOfYear = 'activity covers part of the year.';
+const quietMonths = 'no activity records for one or more months within the observed dates.';
+const tools = ['Claude Code', 'Codex', 'Cursor'];
+
+// Keeps the warnings that lower a number on screen: data that was lost, from a
+// tool that is shown.
+export function lostHistory({ warnings, sources }) {
+  const hidden = tools.filter(tool => !sources.some(({ name }) => name === tool));
+  return warnings.filter(warning => !warning.endsWith(partOfYear) && !warning.endsWith(quietMonths) &&
+    !hidden.some(tool => warning.includes(tool)));
+}
+
+export const cursorMissingDates = 'Some Cursor messages have no date, so they are not counted.';
 
 const maxLine = 4 * 1024 * 1024;
 export const schemaVersion = 2;
@@ -330,12 +343,12 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
 
   for (const [source, entry] of stats) {
     if (entry.first.slice(5, 10) !== '01-01' || entry.last.slice(5, 10) !== '12-31') {
-      warnings.add(`${source}: activity covers part of the year.`);
+      warnings.add(`${source}: ${partOfYear}`);
     }
     const firstMonth = Number(entry.first.slice(5, 7)) - 1;
     const lastMonth = Number(entry.last.slice(5, 7)) - 1;
     if (entry.months.size < lastMonth - firstMonth + 1) {
-      warnings.add(`${source}: no activity records for one or more months within the observed dates.`);
+      warnings.add(`${source}: ${quietMonths}`);
     }
   }
 

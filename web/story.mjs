@@ -6,6 +6,7 @@ import { storyArt } from './story-art.mjs';
 const { number, count, shorten } = find;
 const sections = ['The Setup', 'The Habits', 'Judgment Day', 'The Crew', 'The Annual'];
 const PACK_SIZE = 10;
+const site = 'agent-annual.vercel.app';
 const anonymizeKey = 'agent-annual:anonymize-names';
 
 function savedAnonymize() {
@@ -57,16 +58,17 @@ function pair(...tiles) {
   return group;
 }
 
+// The unit is a word, such as 'use', or a function that writes the amount.
 function ranking(entries, key, unit) {
   const list = element('ol', 'aa-ranking');
   const top = entries[0]?.[key];
   for (const entry of entries) {
     const row = element('li');
-    const name = element('strong', '', shorten(entry.name));
+    const name = element('strong', '', shorten(entry.label ?? entry.name));
     name.title = entry.name;
     const bar = element('span', 'aa-share');
     bar.style.setProperty('--width', `${100 * entry[key] / top}%`);
-    row.append(name, element('span', 'aa-count', unit ? count(entry[key], unit) : number(entry[key])), bar);
+    row.append(name, element('span', 'aa-count', typeof unit === 'function' ? unit(entry[key]) : count(entry[key], unit)), bar);
     list.append(row);
   }
   return list;
@@ -178,7 +180,7 @@ function setup(report) {
   const { rows, headline } = find.toolYear(sources, report.year);
 
   const skillTile = tile('Top skills', skills.headline);
-  if (skills.top.length) skillTile.append(ranking(skills.top.slice(0, 3), 'count', 'use'));
+  if (skills.list.length) skillTile.append(ranking(skills.list.slice(0, 3), 'uses', skills.loaded ? 'load' : 'use'));
   if (skills.note) skillTile.append(footnote(skills.note));
 
   const connectorTile = tile('Top connectors', connectors.headline);
@@ -209,8 +211,8 @@ function setup(report) {
     axis.append(...find.months.map(month => element('span', '', month[0])));
     history.append(list, axis);
   }
-  // The coverage caveat goes in exports. Import diagnostics stay with the entry flow.
-  history.append(report.warnings?.length ? element('p', 'aa-muted', 'The import reported limited coverage.')
+  // This caveat goes in exports. Import diagnostics stay with the entry flow.
+  history.append(report.warnings?.length ? element('p', 'aa-muted', 'Some of your history could not be read, so these numbers may run low.')
     : element('p', 'aa-muted aa-optional', 'Bars run from the first to the last record found.'));
 
   const facts = find.setupFindings(report).map(({ label, value, text }) => fact(label, value, text));
@@ -281,7 +283,7 @@ function habits(report) {
 
 function ladderTile(judgment) {
   const { tier, rungs, reason } = find.verdictFindings(judgment);
-  const card = tile('The ladder', reason ?? `You are on the ${tier === rungs[0] ? 'top rung' : `rung for ${tier.min} to ${tier.max}`}.`, 'aa-ladder-tile');
+  const card = tile('The ladder', reason ?? `Your verdict is ${tier.name}.`, 'aa-ladder-tile');
   const list = element('ol', 'aa-ladder');
   for (const rung of rungs) {
     const item = element('li');
@@ -294,43 +296,57 @@ function ladderTile(judgment) {
     list.append(item);
   }
   card.append(list);
+  if (tier && judgment.coverage) card.append(element('p', 'aa-footnote', judgment.coverage));
   return card;
 }
 
 function judgment(report) {
   const data = report.judgment ?? {};
   const { tier } = find.verdictFindings(data);
+  const right = [];
   const tones = find.toneFindings(data.messageTones);
-  const sounded = tones && tile('How you sounded', tones.headline, 'aa-tones');
-  sounded?.append(ranking(tones.labels, 'count'));
+  if (tones) {
+    const sounded = tile('How you sounded', tones.headline, 'aa-tones');
+    sounded.append(ranking(tones.labels, 'count', number));
+    right.push(sounded);
 
-  const words = tile('Your manners', find.manners(data));
-  const said = [{ name: 'Thank you', count: data.thanks ?? 0 }, { name: 'Please', count: data.please ?? 0 }]
-    .sort((a, b) => b.count - a.count);
-  if (said[0].count) words.append(ranking(said, 'count', 'message'));
-
-  const record = tile('On the record', data.observations?.length ? null : 'Nothing else stood out.', 'aa-record');
-  for (const line of (data.observations ?? []).slice(0, tones ? 2 : 5)) record.append(element('p', 'aa-line', line));
-  record.append(element('p', 'aa-muted', [
-    tier && data.coverage, 'Phrase counts can run low.',
-  ].filter(Boolean).join(' ')));
+    const months = find.kindByMonth(data.messageTones);
+    if (months) {
+      const year = tile('Kind messages by month', months.headline, 'aa-chart-tile');
+      year.append(element('p', 'aa-note', months.detail), columns({
+        label: 'Share of kind messages, by month', values: months.values.map(value => value ?? 0),
+        describe: index => `${find.months[index]} · ${months.values[index] == null ? 'too few messages' : `${months.values[index]}% kind`}`,
+        ticks: find.months.map(month => month[0]), className: 'aa-by-month',
+      }));
+      right.push(year);
+    }
+    const tools = find.kindByTool(data.messageTones);
+    if (tools) {
+      const card = tile('Kind messages by tool', tools.headline);
+      card.append(ranking(tools.shares, 'share', share => `${share}%`));
+      right.push(card);
+    }
+  }
   return {
     hero: hero('Judgment Day', tier?.name ?? 'No verdict yet.',
       tier?.line ?? 'These are the verdicts the robots can give.'),
     left: [ladderTile(data)],
-    right: [sounded, words, record].filter(Boolean),
+    right,
   };
 }
 
-function skillCard(skill, index) {
+function skillCard(skill, index, unit) {
   const card = element('li', index ? 'aa-card' : 'aa-card aa-first');
   card.style.setProperty('--tilt', `${[-1.4, 1.1, -0.7, 1.5, -1.1][index % 5]}deg`);
-  const name = element('strong', '', shorten(skill.name, 24));
+  const name = element('strong', '', shorten(skill.label, 24));
   name.title = skill.name;
-  if (name.textContent.length > 13) name.className = 'aa-long';
+  // The type shrinks for a long word, so no word breaks across lines.
+  const longest = Math.max(...name.textContent.split(' ').map(word => word.length));
+  if (longest > 12) name.className = 'aa-longer';
+  else if (longest > 9 || name.textContent.length > 15) name.className = 'aa-long';
   const face = element('div', 'aa-face');
   face.append(element('span', 'aa-rank', `No. ${index + 1}`), name,
-    element('span', 'aa-count', count(skill.count, 'use')), element('span', 'aa-season', find.season(skill)));
+    element('span', 'aa-count', count(skill.uses, unit)), element('span', 'aa-season', find.season(skill)));
   const back = element('span', 'aa-back', '✳');
   back.setAttribute('aria-hidden', 'true');
   card.append(face, back);
@@ -338,19 +354,23 @@ function skillCard(skill, index) {
 }
 
 function packTile(skills, opened, remember) {
-  const top = skills?.top ?? [];
+  const { list: top, loaded, reads } = find.skillUse(skills);
   const shown = top.slice(0, PACK_SIZE);
   if (!shown.length) return tile('Your skill pack', 'No skill use found in this history.', 'aa-stage');
-  const leader = find.leads(top, 'count') ? `${shorten(top[0].name)} led the pack.` : 'Your top skills tied for first.';
-  const card = tile('Your skill pack', opened ? leader : shown.length === 1 ? 'One skill did the work.'
-    : `Your top ${shown.length} skills are in here.`, 'aa-stage');
+  const leader = !find.leads(top, 'uses') ? 'Your top skills tied for first.'
+    : loaded ? `${shorten(top[0].label)} was loaded by your agents the most.` : `${shorten(top[0].label)} led the pack.`;
+  const card = tile('Your skill pack', opened ? leader : loaded ? 'These skills were loaded by your agents.'
+    : shown.length === 1 ? 'One skill did the work.' : `Your top ${shown.length} skills are in here.`, 'aa-stage');
   const table = element('div', 'aa-table');
   const list = element('ol', 'aa-cards');
   list.setAttribute('aria-label', 'Your most-used skills');
   list.style.setProperty('--across', shown.length <= 4 ? shown.length : Math.ceil(shown.length / 2));
-  list.append(...shown.map(skillCard));
+  list.append(...shown.map((skill, index) => skillCard(skill, index, loaded ? 'load' : 'use')));
   const more = top.length - shown.length;
-  const rest = element('p', 'aa-footnote', more > 0 ? `And ${count(more, 'more skill')} on the bench.` : '');
+  const rest = element('p', 'aa-footnote', [
+    more > 0 && `And ${count(more, 'more skill')} on the bench.`,
+    reads > 0 && `Your agents also loaded skill files by themselves ${count(reads, 'time')}.`,
+  ].filter(Boolean).join(' '));
   table.append(list);
   card.append(table, rest);
   if (opened) return card;
@@ -377,7 +397,7 @@ function crew(report, opened, remember) {
   const subagents = find.subagentFindings(report.subagents);
   const roster = tile('Your subagents', subagents.lead ?? 'No subagent runs found in this history.', 'aa-roster');
   if (subagents.top.length) roster.append(ranking(subagents.top.slice(0, 4), 'runs', 'run'));
-  const notes = find.crewNotes(report.skills?.top).map(({ label, name, text }) => fact(label, shorten(name), text));
+  const notes = find.crewNotes(report.skills).map(({ label, name, text }) => fact(label, shorten(name), text));
   return {
     hero: hero('The Crew', report.persona?.name || 'Meet your crew.', report.persona?.description),
     left: notes.length ? [pair(...notes)] : [],
@@ -387,9 +407,7 @@ function crew(report, opened, remember) {
 
 // The share card. It has its own layout, and exports keep its shape.
 function annual(report) {
-  const named = report.persona?.name && report.persona.name !== 'Still Unwritten';
-  const cover = hero('The Annual', named ? report.persona.name : 'Your year\nwith agents.',
-    named ? report.persona.description : null);
+  const cover = hero('The Annual', report.persona?.name ?? 'Your year\nwith agents.', report.persona?.description);
   cover.querySelector('.aa-label').textContent = `Your ${report.year} Agent Annual`;
 
   const found = find.highlights(report);
@@ -454,12 +472,15 @@ export function render(root, report, actions = {}) {
     screen.setAttribute('aria-label', name);
     const stamp = element('div', 'aa-stamp');
     stamp.append(element('span', '', `✳ AGENT ANNUAL / ${report.year}${actions.sample ? ' / FICTIONAL SAMPLE' : ''}`),
-      element('span', '', step === sections.length - 1 ? '' : `0${step + 1} / 05`));
+      step === sections.length - 1 ? element('span', 'aa-site', site) : element('span', '', `0${step + 1} / 05`));
     const grid = element('div', 'aa-grid');
     const chapter = [setup, habits, judgment, crew, annual][step](displayReport(report), opened, () => { opened = true; });
     grid.append(chapter.hero);
     for (const side of ['left', 'right']) {
-      if (!chapter[side].length) continue;
+      if (!chapter[side].length) {
+        grid.classList.add(`aa-no-${side}`);
+        continue;
+      }
       const rail = element('div', `aa-rail aa-${side}`);
       rail.append(...chapter[side]);
       grid.append(rail);

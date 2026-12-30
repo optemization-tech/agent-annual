@@ -26,7 +26,9 @@ All three conditions must hold. If one fails, the recap shows no score and no ve
 - Rated messages are at least 60% of the messages you wrote. Pasted messages do not count here.
 - Rated messages are at least 10% of all messages, pasted ones included.
 
-Personas keep their own gate: at least 12 messages, and a pattern in at least 5 messages and 10% of them.
+The persona does not use the tone model. It comes from the clearest finding of the year, such as skills, subagents, connectors or work hours, and needs at least 12 messages. The rules are in `src/score/persona.mjs`.
+
+The kind share by month and by tool needs at least 20 rated messages in that month or tool.
 
 ## The score
 

@@ -42,12 +42,33 @@ test('skills count calls and file reads from every tool, with first and last mon
   assert.deepEqual(facts.skills, {
     top: [
       { name: 'pack:tidy-notes', count: 3, inferred: 0, first: '2026-02', last: '2026-06' },
-      { name: 'map-maker', count: 2, inferred: 2, first: '2026-06', last: '2026-06' },
       { name: 'ship-it', count: 1, inferred: 0, first: '2026-06', last: '2026-06' },
+      { name: 'map-maker', count: 2, inferred: 2, first: '2026-06', last: '2026-06' },
     ],
     used: 3, installed: 3, neverUsed: 1,
   });
   assert.doesNotMatch(JSON.stringify(facts), /FICTIONAL_PRIVATE|private-folder/);
+});
+
+test('calls set the rank and the dates of a skill, and reads never do', async () => {
+  const read = (at, id) => codex(at, { type: 'CommandExecution', id, command: 'cat /h/.codex/skills/map-maker/SKILL.md' });
+  const facts = await collect([
+    ...['a', 'b', 'c'].map(id => file(`.codex/sessions/${id}.jsonl`, [read(february, id)])),
+    file('.claude/projects/demo/one.jsonl', [claude(june, 'Skill', { skill: 'map-maker' }),
+      claude(june, 'Skill', { skill: 'tidy-notes' }), claude(june, 'Skill', { skill: 'tidy-notes' })]),
+  ], options);
+  assert.deepEqual(facts.skills.top, [
+    { name: 'tidy-notes', count: 2, inferred: 0, first: '2026-06', last: '2026-06' },
+    { name: 'map-maker', count: 4, inferred: 3, first: '2026-06', last: '2026-06' },
+  ]);
+});
+
+test('subagent types that differ by case, punctuation or pack are one type', async () => {
+  const facts = await collect([file('.claude/projects/demo/one.jsonl',
+    ['general-purpose', 'general-purpose', 'generalPurpose', 'pack:General_Purpose', 'Explore']
+      .map(type => claude(june, 'Agent', { subagent_type: type })))], options);
+  assert.deepEqual(facts.subagents.top, [{ name: 'general-purpose', runs: 4 }, { name: 'Explore', runs: 1 }]);
+  assert.equal(facts.subagents.used, 2);
 });
 
 test('connectors merge spellings with settings and keep unknown ids unnamed', async () => {

@@ -51,24 +51,44 @@ export function toneScore({ warm, curt, frustrated }, rated) {
     60 + percent(warm) - 2 * percent(frustrated) - percent(curt) / 4)));
 }
 
+const ratedLabels = new Set(['warm', 'neutral', 'curt', 'frustrated']);
+
+function tally(groups, key, label) {
+  if (!key) return;
+  const group = groups.get(key) ?? { rated: 0, kind: 0, frustrated: 0 };
+  group.rated++;
+  group.kind += Number(label === 'warm');
+  group.frustrated += Number(label === 'frustrated');
+  groups.set(key, group);
+}
+
+const listed = (groups, name) => [...groups].sort(([a], [b]) => a < b ? -1 : 1).map(([key, group]) => ({ [name]: key, ...group }));
+
 export function createTone({ keepText = false } = {}) {
   // Text stays in memory, only for a run that has the local model.
   const waiting = [];
   let counts = null;
+  const byMonth = new Map();
+  const byTool = new Map();
   let shortened = 0;
 
   return {
-    add(text) {
-      if (keepText) waiting.push(text);
+    add(text, { month, tool } = {}) {
+      if (keepText) waiting.push({ text, month, tool });
     },
     async rate(classifier, onProgress) {
       const totals = Object.fromEntries([...labels, 'unsure'].map((label) => [label, 0]));
-      const parts = waiting.splice(0).map((text) => pieces(ownWords(text)));
+      const parts = waiting.splice(0).map(({ text, month, tool }) => ({ ...pieces(ownWords(text)), month, tool }));
       const unique = [...new Set(parts.flatMap(({ list }) => list))];
       const rows = await classifier.classify(unique, onProgress);
       const known = new Map(unique.map((piece, index) => [piece, rows[index]]));
-      for (const { list, skipped } of parts) {
-        totals[combine(list.map((piece) => known.get(piece)))]++;
+      for (const { list, skipped, month, tool } of parts) {
+        const label = combine(list.map((piece) => known.get(piece)));
+        totals[label]++;
+        if (ratedLabels.has(label)) {
+          tally(byMonth, month, label);
+          tally(byTool, tool, label);
+        }
         shortened += Number(skipped > 0);
       }
       counts = totals;
@@ -96,6 +116,7 @@ export function createTone({ keepText = false } = {}) {
         messageTones: {
           kind: warm, neutral, curt, frustrated, pasted: aside, unsure, rated,
           ratedPercent: addressed ? Math.round(1000 * rated / addressed) / 10 : null, shortened,
+          months: listed(byMonth, 'month'), tools: listed(byTool, 'name'),
         },
         coverage: enough
           ? `The tone model rated ${number(rated)} of the ${number(addressed)} messages you wrote to your agents.` +

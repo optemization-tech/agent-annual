@@ -8,7 +8,7 @@ the time zone of the device. All values cover the selected year only.
 | --- | --- | --- |
 | `schemaVersion` | Version of this shape | `2` |
 | `namesHidden` | The UI sets this to hide names | `false` |
-| `skills.top[]` | Every skill used, by count. `pdf` and `pack:pdf` count as one skill. `inferred` is the part that comes from file reads | `{ name: 'pdf', count: 12, inferred: 0, first: '2026-08', last: '2026-10' }` |
+| `skills.top[]` | Every skill used. Skills that were called come first, by calls. Skills that agents only read come after, by reads. `pdf` and `pack:pdf` count as one skill. `inferred` is the part of `count` that comes from file reads. `first` and `last` are the months of the calls, or of the reads if there was no call | `{ name: 'pdf', count: 12, inferred: 2, first: '2026-08', last: '2026-10' }` |
 | `skills.used` | Number of skills in `top` | `3` |
 | `skills.installed` | Installed skills. One name in two tools counts once | `38` |
 | `skills.neverUsed` | Installed skills with no call, file read or typed command | `35` |
@@ -18,7 +18,7 @@ the time zone of the device. All values cover the selected year only.
 | `connectors.neverCalled` | Configured servers with no call | `6` |
 | `connectors.unnamedCalls` | Calls to servers with no safe name | `0` |
 | `connectors.unnamedServers` | Servers with only an ID. The largest could outrank `top` | `0` |
-| `subagents.top[]` | Subagent types, by runs | `{ name: 'Explore', runs: 214 }` |
+| `subagents.top[]` | Subagent types, by runs. Spellings that differ only in case or punctuation count as one type, such as `general-purpose` and `generalPurpose` | `{ name: 'Explore', runs: 214 }` |
 | `subagents.used` | Number of types in `top` | `2` |
 | `subagents.mostInOneSession` | Largest number of runs in one session | `17` |
 | `hooks.events` | Hook events covered | `['SessionStart', 'Stop']` |
@@ -37,10 +37,10 @@ the time zone of the device. All values cover the selected year only.
 | `judgment.score`, `verdict` | Score from 0 to 100 and the name of its tier. Both are `null` without the optional tone model, or with too few rated messages. See [the score rules](tone.md) | `85`, `'Spared, With Honors'` |
 | `judgment.ladder[]`, `tier` | All tiers from `src/score/ladder.mjs`, lowest first, and the index of the user's tier or `null` | `{ name: 'On the List', min: 0, max: 19, line: '…' }`, `5` |
 | `judgment.messageTones` | Messages for each label, or `null` without the tone model. The screen shows `kind`, `neutral`, `curt` and `frustrated` | `{ kind: 3318, neutral: 6712, curt: 822, frustrated: 163, … }` |
-| `judgment.thanks`, `please` | Messages with a clear thank you or please | `401`, `263` |
-| `judgment.corrections` | Messages with one of a few fixed correction phrases. The screens do not show it, because the list is too narrow | `102` |
-| `judgment.observations[]` | Sentences about clear phrases, most common first | `'You gave a direct order in 38 messages.'` |
+| `judgment.messageTones.months[]` | Rated, kind and frustrated messages for each month | `{ month: '2026-08', rated: 1204, kind: 458, frustrated: 11 }` |
+| `judgment.messageTones.tools[]` | The same for each tool | `{ name: 'Codex', rated: 2931, kind: 762, frustrated: 50 }` |
 | `judgment.coverage` | Where the score comes from, why there is none, or how to get one | `'Want a score? Run the local command with --tone, a one-time 135 MB download.'` |
+| `persona` | A name from the clearest finding of the year, or `null` with fewer than 12 messages. The description never holds a name from the setup | `{ name: 'The Toolsmith', description: 'You used 12 different skills this year.' }` |
 
 Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
 `sources[].last` are now local dates, such as `'2026-02-21'`.
@@ -50,7 +50,7 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
 - **Claude Code:** tool calls in session and subagent logs. A call that a
   resumed session repeats counts once.
 - **Codex:** completed items. Codex has no skill call, so one read of a
-  `SKILL.md` file counts as one use for each session. Subagent runs come from
+  `SKILL.md` file counts as one read for each session. Subagent runs come from
   session headers.
 - **Cursor:** tool calls have no date. They use the time stamp of the user turn
   before them. Calls with no earlier stamp are left out. Skills count as in Codex.
@@ -65,11 +65,22 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
 - Turns that a script, a host or another agent sent do not count as the user's.
   This includes `codex exec` and `claude -p`, also when a person ran them by hand.
 
+## How skills are ranked
+
+A call is a choice, but a file read is an agent loading a skill. The screens rank
+skills by calls, `count` minus `inferred`. A skill with only reads never gets a
+card, a tile or a place in the ranking. One line in the pack says how many reads
+were left out. If a history has no calls at all, the screens rank by reads and
+say that agents loaded the skills.
+
 ## Names
 
 Names of skills, connectors and subagents are real by default. They can include
 the name of a client or product. Names that look like a path, an address, an ID
 or a credential are left out.
+
+The report keeps each name as written. The screens drop the plugin prefix and
+turn hyphens into spaces, so `pack:release-notes` shows as `Release notes`.
 
 Pass the report through `displayReport` from `src/score/names.mjs` before each
 render or export. With `namesHidden: true` it returns `Skill 1`, `Connector 1`

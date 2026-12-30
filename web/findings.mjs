@@ -43,11 +43,30 @@ export function duration(minutes) {
   return [hours && `${hours} h`, (rest || !hours) && `${rest} min`].filter(Boolean).join(' ');
 }
 
-// Shows ce-plan for pack:ce-plan. Long names get cut here, because exported
-// images ignore CSS ellipsis.
+// Long names get cut here between words, because exported images ignore CSS
+// ellipsis.
 export function shorten(name, limit = 26) {
+  if (name.length <= limit) return name;
+  const cut = name.slice(0, limit);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > limit / 3 ? cut.slice(0, space) : cut.slice(0, -1)).trimEnd()}…`;
+}
+
+const acronyms = new Set(['ai', 'api', 'cli', 'cro', 'css', 'csv', 'docx', 'html', 'mcp', 'pdf', 'pptx', 'pr', 'qa', 'seo',
+  'sql', 'tdd', 'ui', 'ux', 'xlsx']);
+
+// Shows "Grill me" for pack:grill-me.
+export function readable(name) {
   const own = name.split(':').at(-1) || name;
-  return own.length > limit ? `${own.slice(0, limit - 1)}…` : own;
+  const words = own.split(/[\s_-]+/).filter(Boolean).map(word => acronyms.has(word) ? word.toUpperCase() : word).join(' ');
+  return words ? words[0].toUpperCase() + words.slice(1) : own;
+}
+
+const isUnnamed = name => name.toLowerCase() === 'default';
+
+export function helperName(name) {
+  if (isUnnamed(name)) return 'Unnamed helper';
+  return readable(/^[a-z]/.test(name) ? name.replace(/([a-z])([A-Z][a-z])/g, (_, before, after) => `${before} ${after.toLowerCase()}`) : name);
 }
 
 export function percent(part, whole) {
@@ -58,13 +77,30 @@ export function percent(part, whole) {
 // The list is sorted, but equal counts have no real leader.
 export const leads = (list, key) => list.length === 1 || list[0]?.[key] > list[1]?.[key];
 
-export function skillFindings({ top = [], neverUsed, installed } = {}) {
+// The skills to show. A call is a choice. A file read is an agent loading the
+// skill by itself, so reads rank only when the history has no call at all.
+export function skillUse({ top = [] } = {}) {
+  const chosen = top.filter(({ count, inferred = 0 }) => count > inferred);
+  const loaded = !chosen.length && top.length > 0;
   return {
-    top,
-    headline: !top.length ? 'No skill use found in this history.'
-      : leads(top, 'count') ? `${shorten(top[0].name)} was your go-to.` : 'Your top skills tied for first.',
+    loaded,
+    list: (loaded ? top : chosen).map(({ name, count, inferred = 0, first, last }) =>
+      ({ name, label: readable(name), uses: loaded ? count : count - inferred, first, last })),
+    reads: loaded ? 0 : top.reduce((sum, { inferred = 0 }) => sum + inferred, 0),
+  };
+}
+
+export function skillFindings(skills = {}) {
+  const { neverUsed, installed } = skills;
+  const { list, loaded } = skillUse(skills);
+  const first = list.length && shorten(list[0].label);
+  return {
+    list, loaded,
+    headline: !list.length ? 'No skill use found in this history.'
+      : !leads(list, 'uses') ? loaded ? 'Your top skills tied, all loaded by your agents.' : 'Your top skills tied for first.'
+        : loaded ? `${first} was loaded by your agents the most.` : `${first} was your go-to.`,
     // Typed commands count as used, but they are not in the ranking.
-    note: !installed || !Number.isFinite(neverUsed) || (!top.length && !neverUsed) ? null
+    note: !installed || !Number.isFinite(neverUsed) || (!list.length && !neverUsed) ? null
       : neverUsed ? [number(neverUsed), 'installed, never used'] : ['All', 'installed skills got used'],
   };
 }
@@ -88,15 +124,17 @@ export function connectorFindings({ top = [], unnamedCalls = 0, unnamedServers =
 export function subagentFindings({ top = [], mostInOneSession } = {}) {
   const [first, ...others] = top;
   const rest = others.reduce((sum, { runs }) => sum + runs, 0);
+  const name = first && shorten(helperName(first.name));
+  const unnamed = first && isUnnamed(first.name);
   return {
-    top,
+    top: top.map(entry => ({ ...entry, label: helperName(entry.name) })),
     record: mostInOneSession || null,
-    usual: first && leads(top, 'runs') ? `${shorten(first.name)} was your usual pick.` : null,
+    usual: first && !unnamed && leads(top, 'runs') ? `${name} was your usual pick.` : null,
     lead: !first ? null
-      : !others.length ? `${shorten(first.name)} did it all: ${count(first.runs, 'run')}.`
-        : first.runs > rest ? `${shorten(first.name)} ran more than all the others combined.`
-          : first.runs > others[0].runs ? `${shorten(first.name)} did the most legwork.`
-            : 'Your top subagents tied for the lead.',
+      : !leads(top, 'runs') ? 'Your top subagents tied for the lead.'
+        : unnamed ? 'Your busiest helpers had no name.'
+          : !others.length ? `${name} did it all: ${count(first.runs, 'run')}.`
+            : first.runs > rest ? `${name} ran more than all the others combined.` : `${name} did the most legwork.`,
   };
 }
 
@@ -193,19 +231,12 @@ export function verdictFindings(judgment = {}) {
   };
 }
 
-export function manners({ thanks = 0, please = 0 } = {}) {
-  return !thanks && !please ? 'No clear please or thank you turned up.'
-    : thanks > please ? 'You said thank you more than please.'
-      : please > thanks ? 'You said please more than thank you.' : 'Please and thank you came out even.';
-}
-
 // Label counts exist only when the tone model read the messages.
 export function toneFindings(tones) {
   if (!tones?.rated) return null;
   const { kind, neutral, curt, frustrated, rated } = tones;
-  const share = percent(kind, rated);
   return {
-    headline: kind ? `${share[0].toUpperCase()}${share.slice(1)} of your rated messages were kind.` : 'None of your rated messages came across as kind.',
+    headline: kind ? `You were kind ${percent(kind, rated)} of the time.` : 'None of your messages came across as kind.',
     labels: [
       { name: 'Kind', count: kind }, { name: 'Neutral', count: neutral },
       { name: 'Curt', count: curt }, { name: 'Frustrated', count: frustrated },
@@ -213,14 +244,47 @@ export function toneFindings(tones) {
   };
 }
 
-export function crewNotes(top = []) {
-  if (top.length < 2) return [];
-  const oldest = top.reduce((best, skill) => skill.first < best.first ? skill : best);
-  const newest = top.reduce((best, skill) => skill.first > best.first ? skill : best);
+const kindShare = ({ kind, rated }) => Math.round(100 * kind / rated);
+// A share of a handful of messages says little.
+const enoughRated = ({ rated }) => rated >= 20;
+
+export function kindByMonth({ months: list = [] } = {}) {
+  const shares = list.filter(enoughRated).map(entry => ({ month: entry.month, share: kindShare(entry) }));
+  const best = Math.max(0, ...shares.map(({ share }) => share));
+  if (shares.length < 2 || !best) return null;
+  const top = shares.filter(({ share }) => share === best);
+  const values = Array(12).fill(null);
+  for (const { month, share } of shares) values[Number(month.slice(5, 7)) - 1] = share;
+  const first = shares[0];
+  const last = shares.at(-1);
+  return {
+    values,
+    headline: top.length === 1 ? `${monthName(top[0].month)} was your kindest month.` : 'No single month was the kindest.',
+    detail: first.share === last.share ? `${first.share}% kind in both ${monthName(first.month)} and ${monthName(last.month)}.`
+      : `${first.share}% kind in ${monthName(first.month)}, ${last.share}% in ${monthName(last.month)}.`,
+  };
+}
+
+export function kindByTool({ tools: list = [] } = {}) {
+  const shares = list.filter(enoughRated).map(entry => ({ name: entry.name, share: kindShare(entry) }))
+    .sort((a, b) => b.share - a.share);
+  if (shares.length < 2 || !shares[0].share) return null;
+  return {
+    shares,
+    headline: leads(shares, 'share') ? `You were kindest to ${shares[0].name}.` : 'Your kindest tools tied.',
+  };
+}
+
+export function crewNotes(skills) {
+  const { list, loaded } = skillUse(skills);
+  if (list.length < 2) return [];
+  const oldest = list.reduce((best, skill) => skill.first < best.first ? skill : best);
+  const newest = list.reduce((best, skill) => skill.first > best.first ? skill : best);
   if (oldest.first === newest.first) return [];
+  const [verb, unit] = loaded ? ['loaded', 'load'] : ['used', 'use'];
   return [
-    { label: 'Longest on the crew', name: oldest.name, text: `First used in ${monthName(oldest.first)}, ${count(oldest.count, 'time')} so far.` },
-    { label: 'Newest recruit', name: newest.name, text: `Joined in ${monthName(newest.first)}, ${count(newest.count, 'use')} already.` },
+    { label: 'Longest on the crew', name: oldest.label, text: `First ${verb} in ${monthName(oldest.first)}, ${count(oldest.uses, 'time')} so far.` },
+    { label: 'Newest recruit', name: newest.label, text: `Joined in ${monthName(newest.first)}, ${count(newest.uses, unit)} already.` },
   ];
 }
 
@@ -231,7 +295,8 @@ export function season({ first, last }) {
 // The strongest findings of the year, best first. `chapter` picks the color and art.
 export function highlights(report, limit = 6) {
   const { habits = {}, judgment = {} } = report;
-  const skill = report.skills?.top?.[0];
+  const { list, loaded } = skillUse(report.skills);
+  const skill = loaded ? null : list[0];
   const connector = connectorFindings(report.connectors);
   const session = habits.longestSession;
   const streak = habits.longestStreak;
@@ -241,7 +306,7 @@ export function highlights(report, limit = 6) {
   const { tier } = verdictFindings(judgment);
   return [
     tier && { chapter: 2, value: tier.name, text: `${judgment.score} out of 100 on Judgment Day. ${tier.line}` },
-    skill?.count >= 3 && { chapter: 3, value: shorten(skill.name), text: leads(report.skills.top, 'count') ? `Your go-to skill, used ${number(skill.count)} times.` : `Tied for your top skill, at ${number(skill.count)} uses.` },
+    skill?.uses >= 3 && { chapter: 3, value: shorten(skill.label), text: leads(list, 'uses') ? `Your go-to skill, used ${number(skill.uses)} times.` : `Tied for your top skill, at ${number(skill.uses)} uses.` },
     streak?.days >= 3 && { chapter: 1, value: `${number(streak.days)} days`, text: `Your longest streak, ${day(streak.first)} to ${day(streak.last)}.` },
     record >= 3 && { chapter: 3, value: `${number(record)} subagents`, text: 'Your record in one session.' },
     length && (length.change >= 1.2 || length.change <= 0.8) &&

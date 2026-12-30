@@ -20,7 +20,11 @@ export function skillName(value) {
   return safeName(name.replace(/^\$/, ''));
 }
 
-export const skillKey = name => name.split(':').at(-1).toLowerCase();
+export const skillKey = name => name.split(':').at(-1).toLowerCase().replace(/[\s_]+/g, '-');
+
+// Tools spell one type as general-purpose, generalPurpose or pack:general-purpose.
+export const subagentKey = name =>
+  name.split(':').at(-1).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || name;
 
 // The same server is spelled differently in each tool and in its settings.
 export function connectorName(value) {

@@ -1,4 +1,4 @@
-import { connectorKey, skillKey } from './names.mjs';
+import { connectorKey, skillKey, subagentKey } from './names.mjs';
 
 const byCount = (count) => (a, b) => b[count] - a[count] || (a.name < b.name ? -1 : 1);
 const add = (map, key, amount = 1) => map.set(key, (map.get(key) ?? 0) + amount);
@@ -65,7 +65,11 @@ export function createFindings() {
       }
       if (kind === 'subagent') {
         add(sessions, session);
-        if (name) add(subagents, name);
+        if (name) {
+          const key = subagentKey(name);
+          if (!subagents.has(key)) subagents.set(key, new Map());
+          add(subagents.get(key), name);
+        }
         return;
       }
       if (kind === 'connector') {
@@ -84,8 +88,14 @@ export function createFindings() {
       entry.count++;
       add(entry.spellings, name);
       entry.inferred += Number(Boolean(inferred));
-      if (month < entry.first) entry.first = month;
-      if (month > entry.last) entry.last = month;
+      // An agent can read a skill file on its own. Once the skill has a real
+      // call, only calls set its first and last month.
+      const firstCall = !inferred && entry.count === entry.inferred + 1;
+      if (firstCall) entry.first = entry.last = month;
+      else if (!inferred || entry.count === entry.inferred) {
+        if (month < entry.first) entry.first = month;
+        if (month > entry.last) entry.last = month;
+      }
       skills.set(skill, entry);
     },
     finish({ hooksRead, connectorsRead, counts }) {
@@ -126,7 +136,8 @@ export function createFindings() {
       return {
         skills: {
           top: [...skills.values()].map(({ spellings, ...entry }) => ({ name: mostUsed(spellings), ...entry }))
-            .sort(byCount('count')),
+            // Calls decide the rank. File reads only break a tie.
+            .sort((a, b) => b.count - b.inferred - (a.count - a.inferred) || byCount('inferred')(a, b)),
           used: skills.size,
           installed: counts.skills,
           neverUsed: counts.skills === null || !calls ? null
@@ -142,7 +153,9 @@ export function createFindings() {
           unnamedServers,
         },
         subagents: {
-          top: [...subagents].map(([name, runs]) => ({ name, runs })).sort(byCount('runs')),
+          top: [...subagents.values()].map(spellings => ({
+            name: mostUsed(spellings), runs: [...spellings.values()].reduce((sum, runs) => sum + runs, 0),
+          })).sort(byCount('runs')),
           used: subagents.size,
           mostInOneSession: sessions.size ? Math.max(...sessions.values()) : null,
         },
