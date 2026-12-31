@@ -8,8 +8,8 @@
   computer reads each message. The command asks before it downloads the model
   (135 MB, one time). `--no-tone` skips the score. See [how the score works](tone.md).
   This score replaces the one in 0.1.0, which counted polite words.
-- The recap says more about your year: your top skills, connectors and subagents,
-  your longest streak, and how the length of your messages changed.
+- The recap also shows your longest streak and session, and how the length of your
+  messages changed.
 - **Anonymize names** hides the names of skills, connectors and subagents on
   every screen and in every image.
 
@@ -20,8 +20,9 @@
 - A skill that you type as a command, such as `/pdf`, counts as a use and ranks.
   Commands of the tool itself, such as `/clear`, do not count.
 - Cursor messages with a time stamp in the text now count.
-- A message that has a file path on a later line, or that starts with a pasted
-  tag, now counts as yours.
+- A message that has a file path on a later line now counts as yours. So does one
+  that starts with a pasted tag, unless a host uses that tag or one tag is around
+  the whole message.
 
 **Privacy**
 

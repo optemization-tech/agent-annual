@@ -2,13 +2,15 @@ const uuid = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i;
 
 const credentials = [
   // Prefixes that only tokens use. A tool can rewrite "_" as "-".
-  /(?<![a-z0-9])(?:gh[pousr]|github[-_]pat|gl(?:pat|dt|rt)|xox[a-z]|xapp|ntn|shp(?:at|ss)|dop[-_]v1|whsec|lin[-_]api|figd|dckr[-_]pat|[spr]k[-_](?:live|test)|sk[-_](?:ant|proj))[-_][a-z0-9_-]{6,}/i,
-  // Prefixes that ordinary names use too, so the rest must look random.
+  /(?<![a-z0-9])(?:gh[pousr]|github[-_]pat|gl(?:pat|dt|rt)|xox[a-z]|xapp|shp(?:at|ss)|dop[-_]v1|whsec|lin[-_]api|figd|dckr[-_]pat|[spr]k[-_](?:live|test)|sk[-_](?:ant|proj))[-_][a-z0-9_-]{6,}/i,
+  // Prefixes that ordinary names use too. For the first, a long rest is enough,
+  // so a name such as secret-santa-planner is left out as well.
   /(?<![a-z0-9])(?:sk|pk|secret)[-_][a-z0-9_-]{12,}/i,
-  /(?<![A-Za-z0-9])(?:npm|hf|pypi|sbp)[-_](?=[A-Za-z0-9]*(?:\d|[a-z][A-Z]))[A-Za-z0-9]{8,}/,
+  /(?<![a-z0-9])ntn_[a-z0-9_-]{6,}/i,
+  /(?<![A-Za-z0-9])(?:npm|ntn|hf|pypi|sbp)[-_](?=[A-Za-z0-9]*(?:\d|[a-z][A-Z]))[A-Za-z0-9]{8,}/,
   /(?<![A-Za-z0-9])(?:AIza[\w-]{20,}|eyJ[\w-]{10,}|ya29\.)/,
   // Long runs with no word breaks.
-  /(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{20,}/i,
+  /(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{20,}|[a-z]{32,}/i,
   /[A-Z0-9]{16,}/,
 ];
 

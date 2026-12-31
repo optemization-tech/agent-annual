@@ -118,7 +118,11 @@ const hostTag = new RegExp(`^\\s*<(?:local-command-|(?:${[
 const hostHeading = /^\s*# AGENTS\.md/i;
 // Hosts add new tags. One snake_case tag around the whole message, with no word
 // outside it, is a block from a host and not a sentence from a person.
-const hostBlock = /^\s*<(?!pasted_)([a-z]+(?:_[a-z]+)+)(?:\s[^>]*)?>[^]*<\/\1>\s*$/;
+function isHostBlock(text) {
+  const tag = /^\s*<(?!pasted_)([a-z]+(?:_[a-z]+)+)[\s>]/.exec(text)?.[1];
+  const end = `</${tag}>`;
+  return Boolean(tag) && text.trimEnd().endsWith(end) && text.indexOf(end) === text.lastIndexOf(end);
+}
 // Orca puts its brief anywhere in a message, so check every line for it.
 const orcaBrief = /orca_session_id:|\borca orchestration (?:ask|check|reply|send)\b|^\s*(?:You are working inside Orca|You are a dispatched worker|=== (?:TASK|CLI COMMANDS) ===)/im;
 
@@ -137,7 +141,8 @@ function senderOf(message, row, delegated, automated) {
   const evidence = message.evidence.author ?? row.author;
   if (delegated || evidence === 'agent') return 'agent';
   return automated || evidence === 'unknown' || sentByMachine(row) ||
-    [hostTag, hostHeading, hostBlock, orcaBrief].some(pattern => pattern.test(message.text)) ? 'unknown' : 'human';
+    isHostBlock(message.text) ||
+    [hostTag, hostHeading, orcaBrief].some(pattern => pattern.test(message.text)) ? 'unknown' : 'human';
 }
 
 // The host can add reminders after the words of the user.
@@ -367,7 +372,6 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         if (command) {
           unconfirmed = command;
           if (sender === 'human') typed = skillKey(command);
-          record({ kind: 'typed', name: command, chosen: sender === 'human', id: `typed:${source}:${moment}:${skillKey(command)}` }, time, session);
         }
         const local = clock(time);
         if (local.year !== year) continue;
@@ -387,6 +391,8 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         seen.add(contentKey);
         if (idKey) seen.add(idKey);
         if (duplicate) continue;
+        // One message is one use, so record it once the copies are gone.
+        if (command) record({ kind: 'typed', name: command, chosen: sender === 'human', id: `typed:${contentKey}` }, time, session);
 
         if (!stats.has(source)) stats.set(source, { messages: 0, sessions: new Set(), days: new Set(), months: new Set() });
         const entry = stats.get(source);

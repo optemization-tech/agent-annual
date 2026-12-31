@@ -61,7 +61,8 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
   Commands of the tool itself, such as `/clear`, never count. A command that a
   script sent counts only for `neverUsed`.
 - **Copies:** a message counts once. A history file adds a prompt only when no
-  transcript holds that session. Rows that a resumed or forked session repeats
+  transcript holds that session. A history row with no session is a copy if the
+  user sent a message in a transcript within 5 seconds of it. Rows that a resumed or forked session repeats
   with the same time and text count once.
 - Some hosts log a server ID in place of a name. An ID gets a name only when it
   shares at least three tools, and 60% of its tools, with exactly one named server.

@@ -72,7 +72,11 @@ export function createFindings() {
         typed.push({ name, month, chosen });
         return;
       }
-      if (repeats) return;
+      if (repeats) {
+        // The typed command counts. This call shows that its name is a skill.
+        confirmed.add(skillKey(name));
+        return;
+      }
       calls++;
       if (kind === 'rule') return add(ruleMonths, month);
       if (kind === 'memory') {

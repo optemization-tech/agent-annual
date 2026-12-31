@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { serve } from '../bin/agent-annual.mjs';
 import { collect } from '../src/import/index.mjs';
 import { classify } from '../src/import/paths.mjs';
@@ -70,4 +75,38 @@ test('the README installs this version, and the release notes describe it', asyn
   const notes = await read('docs/release-notes.md');
   assert.equal(notes.match(/^## (\S+)/m)?.[1], version);
   assert.match(notes, /`--tone`/);
+});
+
+test('the packed file has all it needs to show the demo', async () => {
+  const project = fileURLToPath(new URL('..', import.meta.url));
+  const folder = await mkdtemp(join(tmpdir(), 'annual-pack-'));
+  let child;
+  try {
+    const run = promisify(execFile);
+    // The build ran before the tests, so do not run it again.
+    await run('npm', ['pack', '--ignore-scripts', '--pack-destination', folder], { cwd: project });
+    const { version } = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
+    await run('tar', ['-xzf', `agent-annual-${version}.tgz`], { cwd: folder });
+    await mkdir(join(folder, 'package/node_modules'));
+    await cp(join(project, 'node_modules/fzstd'), join(folder, 'package/node_modules/fzstd'), { recursive: true, dereference: true });
+    child = spawn(process.execPath, [join(folder, 'package/bin/agent-annual.mjs'), '--demo', '--no-open'], { cwd: folder });
+    let output = '';
+    const url = await new Promise((resolve, reject) => {
+      const read = chunk => {
+        output += chunk;
+        const found = /http:\/\/\S+/.exec(output);
+        if (found) resolve(found[0]);
+      };
+      child.stdout.on('data', read);
+      child.stderr.on('data', read);
+      child.on('exit', () => reject(new Error(output)));
+    });
+    for (const path of ['', 'entry.mjs', 'learning/topics.mjs']) assert.equal((await fetch(new URL(path, url))).status, 200, path);
+    // The score needs these. The demo does not load them.
+    for (const path of ['dist/tone/runtime.mjs', 'src/tone/head.json']) await readFile(join(folder, 'package', path));
+  } finally {
+    child?.removeAllListeners('exit');
+    child?.kill();
+    await rm(folder, { recursive: true, force: true });
+  }
 });

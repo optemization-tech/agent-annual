@@ -55,10 +55,10 @@ test('a typed skill and the tool call it causes are one use', async () => {
 });
 
 test('only known skills count, and commands of the tool itself never do', async () => {
-  const names = ['help', 'clear', 'model', 'compact', 'garden-script'];
+  const names = ['help', 'clear', 'model', 'compact', 'init', 'garden-script'];
   const { facts, calls } = await read([
     // An installed skill may share its name with a command of the tool.
-    installed('compact'), claude(names.map((name, index) => command(start + index * 1000, name))),
+    installed('compact'), installed('init'), claude(names.map((name, index) => command(start + index * 1000, name))),
   ]);
   assert.deepEqual(calls, []);
   assert.equal(facts.skills.used, 0);
@@ -124,7 +124,7 @@ test('only the start of a message can mark it as sent by a machine', async () =>
     'Please fix this file:\n/work/app/main.js', '/work/app/main.js is broken', '<my_component>\n  <p>why is this red?</p>', '<error-message> is missing',
     'Explain this tag:\n<environment_context>', 'Look at the first line:\n# AGENTS.md instructions', '<command-name>/tidy-notes</command-name>',
     '<bash-input>ls</bash-input>', '<pasted_content>notes</pasted_content>', '<my_component>x</my_component> is red. Why?',
-    'Why is this red?\n<my_component>x</my_component>', '<my-element>\n  <p>x</p>\n</my-element>',
+    'Why is this red?\n<my_component>x</my_component>', '<my_card>A</my_card> sits above <my_card>B</my_card>', '<my-element>\n  <p>x</p>\n</my-element>',
   )), new Set(['human']));
   assert.deepEqual(new Set(await authors(
     '/clear', '/tidy-notes the shed', '<environment_context>x</environment_context>', '<user_instructions>x', '<system-reminder>x', '<system_reminder>x',
@@ -145,4 +145,38 @@ test('a reminder that the host adds is not part of the words of the user', async
   assert.deepEqual(sent.map(({ text, author }) => [text, author]), [
     ['Paint the shed.', 'human'], [`Explain ${note} to me`, 'human'], [note, 'unknown'],
   ]);
+});
+
+test('a skill or connector used only last year is unused this year, not never used', async () => {
+  const lastYear = Date.parse('2025-06-01T10:00:00Z');
+  const connectorCall = time => ({ type: 'assistant', timestamp: iso(time), sessionId: 'one',
+    message: { role: 'assistant', content: [{ type: 'tool_use', id: `call-${serial++}`, name: 'mcp__kite_shop__find', input: {} }] } });
+  const { facts, report } = await read([
+    installed('tidy-notes'), installed('paint-shed'),
+    { path: '.claude/settings.json', stream: () => new Blob([JSON.stringify({ mcpServers: { kite_shop: {} } })]).stream() },
+    claude([command(lastYear, 'tidy-notes'), skillCall(lastYear + 60_000, 'tidy-notes'), connectorCall(lastYear + 120_000),
+      user(start, 'Paint the shed.'), skillCall(start + 1000, 'paint-shed')]),
+  ]);
+  assert.deepEqual([facts.skills.neverUsed, facts.connectors.neverCalled], [1, 1]);
+  assert.deepEqual(find.skillFindings(report.skills).note, ['1', 'installed, not used in this year’s history']);
+  assert.deepEqual(find.connectorFindings(report.connectors).note, ['1', 'in your settings, no calls in this year’s history']);
+});
+
+test('a skill with an unread folder still counts when its own call follows the typed command', async () => {
+  // Plugins, linked folders and ~/.agents are not read, so only the call shows it.
+  assert.deepEqual((await read([claude([command(start, 'tidy-notes'), skillCall(start + 1000, 'tidy-notes')])])).calls, [['tidy-notes', 1]]);
+  const readFile = { role: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { path: '/h/.agents/skills/tidy-notes/SKILL.md' } }] } };
+  assert.deepEqual((await read([cursor([cursorTurn('/tidy-notes the shed'), readFile])])).calls, [['tidy-notes', 1]]);
+});
+
+test('the two Codex copies of one typed command are one use, also across a second', async () => {
+  const at = Date.parse('2026-05-04T15:00:00.900Z');
+  const text = '/tidy-notes the shed';
+  const { calls, sent } = await read([installed('tidy-notes'), file('.codex/sessions/2026/05/04/rollout-demo.jsonl', [
+    { type: 'session_meta', timestamp: iso(at - 1000), payload: { id: 'five', source: 'cli' } },
+    { type: 'event_msg', timestamp: iso(at), payload: { type: 'user_message', message: text } },
+    { type: 'response_item', timestamp: iso(at + 200), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } },
+  ])]);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(calls, [['tidy-notes', 1]]);
 });

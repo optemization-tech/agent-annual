@@ -19,7 +19,7 @@ const tokens = [
   token('glpat', '-', letters), token('github', '_pat_', 'ABCDEFGHIJ'), token('github', '-pat-', 'ABCDEFGHIJ'),
   token('ghp', '_', 'abcdef123'), token('gho', '_', 'abcdefghi'), token('ghs', '_', 'abcdefghi'),
   token('xoxb', '-', '12345-abcdef'), token('xapp', '-', '1-A0123-abc'), token('ntn', '_', 'abcdefghi'),
-  token('npm', '_', 'abcdefghi1'), token('hf', '_', 'abcdefghi1'), token('pypi', '-', 'AgEIcHlwaS'), token('shpat', '_', 'abcdef0123'),
+  token('npm', '_', 'abcdefghi1'), token('npm', '_', 'abcdefghijklmnopqrst', 'uvwxyzabcdefghij'), token('ntn', '-', '123456abcdefGH'), token('hf', '_', 'abcdefghi1'), token('pypi', '-', 'AgEIcHlwaS'), token('shpat', '_', 'abcdef0123'),
   token('dop', '_v1_', 'abcdef0123'), token('whsec', '_', 'abcdefghi'), token('lin', '_api_', 'abcdefghi'), token('figd', '_', 'abcdefghi'),
   token('sk', '_live_', 'abcdefghi'), token('rk', '_live_', 'abcdefghi'), token('pk', '_test_', 'abcdefghi'),
   token('sk', '-ant-', 'abcdefg'), token('sk', '-proj-', 'abcdefg'), token('sk', '-', 'abcdef1234567890'),
@@ -45,7 +45,7 @@ test('hosts that a tool rewrote with underscores are left out of connectors', ()
 test('ordinary names stay as written', () => {
   for (const value of ['pack:tidy-notes', 'pack:sub:skill', 'Google Drive', 'general-purpose', 'generalPurpose', 'Skill 1', 'team-wiki',
     'Next.js', 'node.js', 'package.json', 'v1.2', 'v1.2.3', 'Notes 2.0', 'review-2026-12-30', 'claude-haiku-4-5-20251001', 'ce_code_review', 'pdf',
-    'my_cool_app', 'sk-learn', 'key-results', 'token-saver', 'npm-check', 'hf-search', 'Local notes', 'C++', '日本語メモ', 'año-nuevo', 'Q&A',
+    'my_cool_app', 'sk-learn', 'key-results', 'token-saver', 'npm-check', 'hf-search', 'ntn-deploy', 'ntn-workers-deploy', 'Local notes', 'C++', '日本語メモ', 'año-nuevo', 'Q&A',
     '3d-print', '2026 plan', 'top-100', 'pack:2fa', 'EYJAFJALLA']) assert.equal(safeName(value), value);
   assert.equal(connectorName('claude_ai_Google_Drive'), 'Google Drive');
   assert.equal(connectorName('google_drive'), 'google_drive');

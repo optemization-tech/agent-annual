@@ -3,7 +3,7 @@
 const controls = new Set(`
   add-dir agents allowed-tools app approvals apps ask background bashes btw bug chrome clear color compact config context
   continue copy cost debug-config desktop diff doctor effort exit experimental export extra-usage fast feedback fork help
-  hooks ide install-github-app install-slack-app keybindings login logout logs mcp memory mention mobile model new
+  hooks ide init install-github-app install-slack-app keybindings login logout logs mcp memory mention mobile model new
   output-style passes permissions personality plan plugin plugins privacy-settings ps quit rate-limit-options
   release-notes reload-plugins remote-control remote-env rename reset reset-context resume rewind sandbox sandbox-add-read-dir settings
   side skills stats status statusline stickers stop summarize tasks teleport terminal-setup theme think-back title todos upgrade
