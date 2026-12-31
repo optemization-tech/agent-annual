@@ -21,7 +21,7 @@ Use a Node.js Vercel Function for `api/annual.mjs`. Include `web/public.html` in
 
 ## Data and operation
 
-- Comparison accepts version 1, the selected year, a bounded message count, an optional score band, and allowlisted public skill IDs. Message comparisons use year and version groups. Groups need 20 current contributions. The response rounds the rank down to a 10-point band.
+- Comparison accepts version 2, the selected year, a bounded message count, an optional score band, and allowlisted public skill IDs. The version 2 band comes from the tone model; version 1 used courtesy words. Groups use year and version, so they never mix versions. Groups need 20 current contributions. The response rounds the rank down to a 10-point band.
 - Publishing accepts version 1, the selected year, a chosen display name, an optional handle, and selected numeric cards. All cards start unchecked. The Judgment Day card shows the local score when selected.
 - Public links contain an opaque page ID. Pages send noindex headers and use no third-party scripts or assets. People can still share the link or keep a copy.
 - Each action gets a separate removal key. The client creates the key before it sends the request. This lets the user keep a removal link if the response fails. The key stays in the link fragment until the user confirms removal. The database stores only its hash.

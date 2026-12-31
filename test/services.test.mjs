@@ -60,7 +60,7 @@ function send(handle, action, payload, options = {}) {
 test('private mode has no services and client builds only allowlisted fields', () => {
   assert.deepEqual(createServices(report), {});
   assert.deepEqual(comparisonPayload(report), {
-    version: 1, year: 2026, messages: 42, scoreBand: 4, skillIds: ['imagegen'],
+    version: 2, year: 2026, messages: 42, scoreBand: 4, skillIds: ['imagegen'],
   });
   assert.deepEqual(publicationOptions(report), [['messages', 42], ['skills', 4], ['verdict', 86]]);
   assert.equal(validPublication({ version: 1, year: 2026, name: 'Fictional', cards: { messages: 42 } }), true);
@@ -72,13 +72,25 @@ test('strict comparison validation rejects extra fields, private IDs, bad ranges
   for (const invalid of [
     { ...payload, name: 'fake-private-token' }, { ...payload, skillIds: ['fake-client-skill'] },
     { ...payload, messages: -1 }, { ...payload, scoreBand: 5 },
-    { ...payload, year: 1999 }, { ...payload, version: 2 },
+    { ...payload, year: 1999 }, { ...payload, version: 1 },
     { ...payload, skillIds: ['imagegen', 'imagegen'] },
   ]) assert.equal((await send(handle, 'compare', invalid)).status, 400);
   assert.equal((await send(handle, 'compare', payload, { raw: 'x'.repeat(4097) })).status, 413);
   assert.equal((await send(handle, 'compare', payload, { headers: { Origin: 'https://bad.example' } })).status, 403);
   assert.equal((await send(handle, 'compare', payload, { headers: { 'Annual-Removal-Key': 'bad' } })).status, 400);
   assert.equal(entries.size, 0);
+});
+
+test('version 1 comparisons are refused and groups never mix versions', async () => {
+  const { handle, entries, store } = fixture();
+  const payload = comparisonPayload(report);
+  const oldPayload = { ...payload, version: 1 };
+  assert.equal((await send(handle, 'compare', oldPayload)).status, 400);
+  assert.equal(entries.size, 0);
+
+  for (let i = 0; i < 20; i++) entries.set('old-' + i, { action: 'compare', payload: oldPayload });
+  entries.set('current', { action: 'compare', payload });
+  assert.equal(await store.comparison(payload), null);
 });
 
 test('comparison suppression, rate limits, group separation and withdrawal', async () => {
@@ -107,6 +119,7 @@ test('comparison suppression, rate limits, group separation and withdrawal', asy
 test('publication displays selected cards and a private token removes only that page', async () => {
   const { handle, entries } = fixture();
   const payload = { version: 1, year: 2026, name: "Fictional O'Name", cards: { messages: 42 } };
+  assert.equal((await send(handle, 'publish', { ...payload, version: 2 })).status, 400);
   assert.equal((await send(handle, 'publish', { ...payload, name: '<script>' })).status, 400);
   assert.equal((await send(handle, 'publish', { ...payload, cards: { observations: 'secret' } })).status, 400);
   assert.equal((await send(handle, 'compare', comparisonPayload(report))).status, 201);
