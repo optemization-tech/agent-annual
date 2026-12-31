@@ -76,6 +76,7 @@ test('5: machine briefs and blocks that the host adds are not the words of the u
 test('a comment that Claude relays from a page is a host message, because its instructions hide the words of the user', async () => {
   const relay = `[Artifact comment sent to Claude]\n\n${'Answer the comment under its thread. '.repeat(80)}\nMake the shed bigger.`;
   assert.deepEqual(await human(user(start, relay), user(start + 1000, 'Water the beds.'),
+    user(start + 1500, relay.replace('comment sent', 'comments sent')),
     user(start + 2000, 'What does [Artifact comment sent to Claude] mean?')), ['Water the beds.', 'What does [Artifact comment sent to Claude] mean?']);
 });
 
@@ -150,6 +151,15 @@ test('10: a command of the tool itself is not a skill with the same name, unless
   assert.deepEqual((await read([installed('review'), claude([command(start, 'review'), loads(start + 1, 'review')])])).calls, { review: 1 });
   // The host printed an answer, so an unknown command was built in.
   assert.deepEqual((await read([installed('new-host-command'), claude([command(start, 'new-host-command'), user(start + 1, '<local-command-stdout>Done</local-command-stdout>')])])).calls, {});
+});
+
+test('10: each tool has its own documented commands', async () => {
+  for (const [name, source] of [['recap', codex], ['worktree', codex], ['deep-research', cursor], ['remember', cursor]]) {
+    const home = source === codex ? '.codex' : '.cursor';
+    const row = source === codex ? codexUser(start, `/${name} now`) : cursorTurn(`/${name} now`);
+    assert.deepEqual((await read([installed(name, home), source([row])])).calls, {}, name);
+    assert.deepEqual((await read([installed(`my-${name}`, home), source([source === codex ? codexUser(start, `/my-${name} now`) : cursorTurn(`/my-${name} now`)])])).calls, { [`my-${name}`]: 1 }, name);
+  }
 });
 
 test('11: one use that two rows or two files hold counts once', async () => {

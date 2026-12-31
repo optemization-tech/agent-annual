@@ -16,8 +16,8 @@
 - A message counts once, also when a history file, a resumed session or a fork
   holds a second copy. Totals can be lower than in 0.1.0.
 - A skill that you type as a command, such as `/pdf`, counts as a use and ranks.
-  The history must show that the command is a skill. Commands of the tool itself,
-  such as `/clear` or `/review`, do not count.
+  The history must show that the command is a skill. A command of the tool itself,
+  such as `/clear`, does not count, unless the tool loads a skill with that name.
 - Message length counts only your words. It leaves out the text of a skill,
   command wrappers, shell output, marked pastes and notes from the tool.
 - A long prompt that an agent wrote first, and that you or a tool then sent, does

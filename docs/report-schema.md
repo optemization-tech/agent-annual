@@ -60,7 +60,7 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
   The history must prove that the name is a skill: the tool loads the skill of that
   name after the command, the agent calls it in that turn, or the same tool has it
   installed or calls it at another time. Commands of the tool itself, such as
-  `/clear`, count only with a load or a call in that turn. A command that a script
+  `/clear`, count only if the tool loads or calls a skill with that name in that turn. A command that a script
   sent counts only for `neverUsed`.
 - **Words of the user:** message length counts the words after a command and not the
   wrapper or the text of the skill. Shell output, pastes that the tool marked and

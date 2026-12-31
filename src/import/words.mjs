@@ -11,9 +11,9 @@ const hostNames = [
   'open_and_recently_viewed_files', 'persisted-output', 'tool_use_error', 'realtime_delegation', 'recommended_plugins',
   'send_user_message_question_reply',
 ].join('|');
-const hostStart = new RegExp(`^\\s*(?:<(?:${hostNames}|permissions instructions)[\\s>]|\\[Request interrupted by user|\\[Artifact comment sent to Claude\\])`, 'i');
-// A comment on a page arrives inside instructions from the host, and no mark
-// says which words are the user's, so the whole message stays out.
+const hostStart = new RegExp(`^\\s*(?:<(?:${hostNames}|permissions instructions)[\\s>]|\\[Request interrupted by user|\\[Artifact comments? sent to Claude\\])`, 'i');
+// Claude relays a comment on a page with its thread and with text from the page.
+// No mark says which words are the user's, so the whole message stays out.
 const hostHeading = /^\s*# AGENTS\.md/i;
 const hostName = new RegExp(`^(?:${hostNames})$`, 'i');
 

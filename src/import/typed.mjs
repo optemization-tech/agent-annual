@@ -14,15 +14,24 @@ const controls = {
     sandbox schedule scroll-speed security-review settings setup-bedrock setup-vertex skills stats status statusline stickers
     stop subtask tags tasks team-onboarding teleport terminal-setup theme think-back todos tui ultraplan ultrareview undo upgrade
     usage usage-credits vim voice web-setup workflows`),
+  // learn.chatgpt.com/docs/developer-commands, and names from older versions.
   Codex: list(`
-    agent agents app approvals approve apps archive clear cloud compact copy debug-config diff exit experimental fast feedback
-    fork goal help hooks ide import init keymap local logout mcp memories mention model new permissions personality pets plan
-    plugins ps quit raw realtime rename resume review rollout sandbox-add-read-dir settings side skills status statusline
-    stop subagents test-approval theme title usage vim`),
+    agent agents app approvals approve apps archive btw cd clean clear cloud cloud-environment compact config copy cwd
+    daemon daybreak debug-config delete diff exit experimental export fast feedback fork goal help hooks ide
+    ide-context import init keymap local logout mcp memories mention model new permissions personality pet pets plan
+    plugins presets project ps pwd quit raw realtime reasoning recap rename resume review rollout sandbox-add-read-dir
+    settings setup-default-sandbox side skills status statusline stop subagents test-approval theme title tui usage
+    vim voice warnings worktree`),
+  // cursor.com/docs/cli/reference/slash-commands, and names from older versions.
   Cursor: list(`
-    about ask auto-run best-of-n btw clear commands compress copy-conversation-id copy-request-id debug exit feedback fork
-    help logout max-mode mcp model models multitask new-chat plan quit reset-context resume rewind rules sandbox
-    setup-terminal shell statusline summarize usage vim worktree`),
+    about agents always-approve ask auto-review auto-run best-of-n btw changelog clear commands compact compact-mode
+    compress config config-agents connectors context copy copy-conversation-id copy-request-id create-workflow
+    dashboard debug deep-research density dream effort exit export feedback find flush fork goal help home hooks
+    imagine imagine-video import-claude login logout loop m marketplace max-mode mcp mcps mem memory ml model models
+    multiline multitask new new-chat personas plan plugins privacy queue quit release-notes remember rename
+    reset-context resume resume-claude resume-codex rewind rules sandbox session-info sessions settings setup-terminal
+    share shell skills statusline summarize t tasks terminal-setup theme timestamps title transcript usage view-plan
+    vim vim-mode workflow workflows worktree`),
 };
 
 export const isControl = (name, source) => Boolean(controls[source]?.has(name.toLowerCase()));
