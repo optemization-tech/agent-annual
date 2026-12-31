@@ -1,9 +1,12 @@
 import { createClock } from './clock.mjs';
 import { createFindings } from './findings.mjs';
-import { connectorName, safeName, skillKey, skillName } from './names.mjs';
+import { hash } from './hash.mjs';
+import { connectorName, orHidden, safeName, sameSkill, skillKey, skillName } from './names.mjs';
 import { classify } from './paths.mjs';
 import { cursorTime, toolCalls } from './tools.mjs';
-import { isPlainCommand, typedName } from './typed.mjs';
+import { isControl, typedCommand } from './typed.mjs';
+import { canonical, isCopy, isHostText, ownWords, withoutHostBlocks } from './words.mjs';
+import { createWritten } from './written.mjs';
 import { decompress } from './zstd.mjs';
 
 // These describe the dates found. Nothing was lost.
@@ -71,15 +74,11 @@ function dateOf(value) {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return new Date(value);
 }
 
-function hash(text) {
-  let first = 2166136261;
-  let second = 5381;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    first = Math.imul(first ^ code, 16777619);
-    second = Math.imul(second, 33) ^ code;
-  }
-  return `${text.length}:${first}:${second}`;
+// One message can hold parts from the host next to the words of the user.
+function userText(content) {
+  if (!Array.isArray(content)) return textOf(content);
+  const own = content.filter(part => typeof part?.text !== 'string' || !isHostText(part.text));
+  return textOf(own).trim() ? textOf(own) : textOf(content);
 }
 
 function normalize(row, source, kind) {
@@ -99,61 +98,32 @@ function normalize(row, source, kind) {
   const role = item.role ?? row.role ?? row.type;
   if (role !== 'user' && role !== 'assistant') return;
   if (row.isMeta || row.isSidechain) return;
-  return { role, text: textOf(item.content), at: row.timestamp ?? item.timestamp ?? row.createdAt,
+  return { role, text: role === 'user' ? userText(item.content) : textOf(item.content), at: row.timestamp ?? item.timestamp ?? row.createdAt,
     session: row.sessionId ?? row.session_id, id: item.id ?? row.uuid ?? row.id,
     evidence: item, blocks: item.content, variant: source === 'Codex' && role === 'user' ? 'response' : undefined };
 }
 
-// Hosts start the messages they add with one of these tags. A message can also
-// start with a tag that a person pasted, so the shape alone is not enough.
-// Typed commands and pasted text arrive in tags too, but a person sent them.
-const hostTag = new RegExp(`^\\s*<(?:local-command-|(?:${[
-  'skill', '(?:[a-z]+[_-])+(?:context|instructions|reminder|notification)', 'permissions instructions',
-  'turn_aborted', 'user_shell_command', 'user-prompt-submit-hook', 'hook_prompt', 'collaboration_mode', 'personality_spec',
-  'model_switch', 'realtime_conversation', 'teammate-message', 'agent-message', 'cross-session-message', 'scheduled-task',
-  'fork-boilerplate', 'ide_selection', 'ide_opened_file', 'ide_diagnostics', 'new-diagnostics', 'attached_files',
-  'open_and_recently_viewed_files', 'persisted-output', 'tool_use_error', 'realtime_delegation', 'recommended_plugins',
-  'send_user_message_question_reply',
-].join('|')})[\\s>])`, 'i');
-const hostHeading = /^\s*# AGENTS\.md/i;
-// Hosts add new tags. One snake_case tag around the whole message, with no word
-// outside it, is a block from a host and not a sentence from a person.
-function isHostBlock(text) {
-  const tag = /^\s*<(?!pasted_)([a-z]+(?:_[a-z]+)+)[\s>]/.exec(text)?.[1];
-  const end = `</${tag}>`;
-  return Boolean(tag) && text.trimEnd().endsWith(end) && text.indexOf(end) === text.lastIndexOf(end);
-}
 // Orca puts its brief anywhere in a message, so check every line for it.
 const orcaBrief = /orca_session_id:|\borca orchestration (?:ask|check|reply|send)\b|^\s*(?:You are working inside Orca|You are a dispatched worker|=== (?:TASK|CLI COMMANDS) ===)/im;
 
 // Newer Claude Code rows say who sent a turn. Trust that over the text.
 function sentByMachine(row) {
+  if (!row || typeof row !== 'object') return false;
   if (row.isSynthetic || row.isCompactSummary || row.hostSaysNotTyped || row.promptSource === 'system') return true;
   // Scripts that use the SDK can label their own prompts as human.
   if (typeof row.entrypoint === 'string' && row.entrypoint.startsWith('sdk-')) return true;
   if (row.origin?.kind) return row.origin.kind !== 'human';
-  if (['host_synthetic', 'auto_continuation'].includes(row.turnOrigin)) return true;
-  return row.turnOrigin === 'sdk' && row.entrypoint === 'claude-desktop';
+  // Orca sends what a person types through the SDK, so "sdk" says nothing there.
+  if (row.turnOrigin === 'sdk') return row.entrypoint !== 'orca';
+  return typeof row.turnOrigin === 'string' && row.turnOrigin !== 'human';
 }
 
 function senderOf(message, row, delegated, automated) {
   if (message.role === 'assistant') return 'agent';
   const evidence = message.evidence.author ?? row.author;
   if (delegated || evidence === 'agent') return 'agent';
-  return automated || evidence === 'unknown' || sentByMachine(row) ||
-    isHostBlock(message.text) ||
-    [hostTag, hostHeading, orcaBrief].some(pattern => pattern.test(message.text)) ? 'unknown' : 'human';
-}
-
-// The host can add reminders after the words of the user.
-function withoutReminders(text) {
-  let words = text.trimEnd();
-  while (words.endsWith('</system-reminder>')) {
-    const start = words.lastIndexOf('<system-reminder>');
-    if (start < 0 || !words.slice(0, start).trim()) return text;
-    words = words.slice(0, start).trimEnd();
-  }
-  return words.length < text.trimEnd().length ? words : text;
+  return automated || evidence === 'unknown' || sentByMachine(row) || sentByMachine(message.evidence) ||
+    isHostText(message.text) || orcaBrief.test(message.text) || orcaBrief.test(textOf(message.blocks)) ? 'unknown' : 'human';
 }
 
 // Cursor wraps each prompt in a time stamp and a tag.
@@ -162,7 +132,7 @@ const cursorText = text => /<user_query>\s*([^]*?)\s*<\/user_query>/.exec(text)?
 
 function applyConfig(input, file, setup, source, findings) {
   const connector = value => {
-    const name = connectorName(value);
+    const name = orHidden(connectorName(value), value);
     if (name) findings.configured(name);
   };
   if (file === 'config.toml') {
@@ -202,6 +172,7 @@ async function* historyLast(files) {
 }
 
 const nearby = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
+const MINUTE = 60_000;
 
 export async function collect(files, { year, timeZone, onMessage = () => {} }) {
   const clock = createClock(timeZone);
@@ -213,16 +184,49 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
   );
   const measured = new Set();
   const seen = new Set();
-  const transcribed = new Set();
-  const typedAt = new Set();
+  const copies = new Map();
+  const turns = new Map();
+  const commands = new Map();
+  const written = createWritten();
+  const held = [];
+
+  // A copied file repeats messages, so the second "yes" in it matches the second
+  // "yes" in the first file. Within one file, only an id tells two apart.
+  function isDuplicate(contentKey, idKey, file, isCommand) {
+    const known = idKey && seen.has(idKey);
+    if (idKey) seen.add(idKey);
+    if (known) return true;
+    const entry = copies.get(contentKey) ?? { file, count: 0, most: 0 };
+    copies.set(contentKey, entry);
+    if (entry.file !== file) {
+      entry.most = Math.max(entry.most, entry.count);
+      entry.count = 0;
+      entry.file = file;
+    }
+    if (entry.count && (!idKey || isCommand)) return true;
+    entry.count++;
+    return entry.count <= entry.most;
+  }
+
+  // Looks for the transcript turn that this history row repeats. One turn stands
+  // for one row, so a second "continue" is only a copy of a second turn.
+  function isTranscribed(source, sessionKey, row) {
+    const near = sessionKey ? turns.get(`${source}:${sessionKey}`) ?? []
+      : nearby.flatMap(offset => turns.get(`${source}:at:${row.second + offset}`) ?? []);
+    const same = near.filter(turn => turn.text === row.text);
+    const free = same.find(turn => !turn.used);
+    if (free) free.used = true;
+    return Boolean(free) || same.some(turn => Math.abs(turn.second - row.second) <= 5) ||
+      near.some(turn => turn.text !== row.text && isCopy(row, turn));
+  }
 
   function record({ id, ...call }, at, session, fallback) {
     const time = at instanceof Date ? at : dateOf(at);
     if (!time || !Number.isFinite(time.getTime())) return;
     const { year: calledIn, month } = clock(time);
     if (calledIn !== year) {
-      if (call.kind === 'skill' && call.name) findings.confirm(call.name);
-    } else findings.call(call, { id: hash(id ?? fallback), month, session: hash(String(session)) });
+      if (call.kind === 'skill' && call.name) findings.confirm(call.name, call.source);
+    } else findings.call(call, { id: hash(id ?? fallback), copyId: call.copyId && hash(call.copyId), month, session: hash(String(session)) });
   }
 
   for await (const file of historyLast(files)) {
@@ -237,8 +241,8 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
       setup[kind].add(hash(file.path));
       measured.add(kind);
       if (kind === 'skills') {
-        const name = skillName(file.path.split(/[\\/]/).at(-2));
-        if (name) findings.installed(name);
+        const folder = file.path.split(/[\\/]/).at(-2);
+        findings.installed(orHidden(skillName(folder), folder), source);
       }
       continue;
     }
@@ -249,8 +253,8 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
     let automated = false;
     let identified = false;
     let cursorClock;
-    let typed;
-    let unconfirmed;
+    let typed; // The command that the current turn started with.
+    let latest; // The same, until the agent answers.
     let position = 0;
     let previous;
     let config = '';
@@ -300,7 +304,7 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         if (row.type === 'session_meta') {
           const origin = row.payload?.source;
           const spawn = origin?.subagent?.thread_spawn;
-          if (spawn) record({ kind: 'subagent', name: safeName(spawn.agent_role || 'default'), id: row.payload.id },
+          if (spawn) record({ kind: 'subagent', name: orHidden(safeName(spawn.agent_role || 'default'), spawn.agent_role), id: row.payload.id },
             row.timestamp ?? row.payload.timestamp, spawn.parent_thread_id);
           // A forked session repeats its parent's header after its own.
           if (identified) continue;
@@ -315,18 +319,27 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         if (source === 'Cursor') cursorClock = cursorTime(row) ?? cursorClock;
         if (kind !== 'history') {
           for (const call of toolCalls(row, source)) {
+            const at = source === 'Cursor' ? cursorClock : row.timestamp ?? row.message?.timestamp;
             // The user typed this skill in the same turn, so it is one use.
-            const repeats = typed && call.kind === 'skill' && call.name && skillKey(call.name) === typed;
-            record({ ...call, repeats }, source === 'Cursor' ? cursorClock : row.timestamp ?? row.message?.timestamp,
+            const command = typed && call.kind === 'skill' && call.name && sameSkill(call.name, typed.name) ? typed : undefined;
+            // A copied row can have a new id, but it keeps its time.
+            const copyId = source === 'Claude Code' && call.kind === 'skill' && `${call.name}:${at}:${call.position}`;
+            record({ ...call, source, command, copyId, file }, at,
               thread ?? row.sessionId ?? row.session_id ?? session, `${file.path}:${position}:${call.position}`);
           }
+          // Cursor stamps the minute, so its call can be as late as the end of it.
+          const at = source === 'Cursor' ? cursorClock && cursorClock.getTime() + MINUTE : dateOf(row.timestamp)?.getTime();
+          if (at) written.add(row, at);
         }
         if (kind === 'delegated') continue;
 
-        // The host loads a skill in the row right after the command. That shows
-        // that the command is a skill, also when its folder was not read.
-        if (row.isMeta && unconfirmed && /^\s*Base directory for this skill:/.test(textOf(row.message?.content))) {
-          findings.confirm(unconfirmed);
+        // The row after a command shows what it was. The host loads the folder of
+        // a skill there, or prints what a command of the tool itself answered.
+        if (latest && row.type === 'user') {
+          const after = textOf(row.message?.content);
+          const folder = row.isMeta && /^\s*Base directory for this skill:\s*(.+)/.exec(after)?.[1].trim().split(/[\\/]/).at(-1);
+          if (folder && skillKey(folder) === latest.key) latest.loaded = true;
+          if (/^\s*<local-command-std/.test(after)) latest.builtIn = true;
         }
         const message = normalize(row, source, kind);
         if (!message) continue;
@@ -335,13 +348,15 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
           const words = message.text.replace(/^(?:\s*<system-reminder>[^]*?<\/system-reminder>)+/, '');
           if (words.trim()) message.text = words;
         }
-        if (source === 'Claude Code' && message.role === 'user' && typeof message.text === 'string') message.text = withoutReminders(message.text);
-        if (source === 'Cursor' && message.role === 'user' && typeof message.text === 'string') message.text = cursorText(message.text);
-        if (message.role === 'assistant') unconfirmed = undefined;
+        const isUser = message.role === 'user';
+        if (isUser && typeof message.text === 'string') {
+          message.text = withoutHostBlocks(source === 'Cursor' ? cursorText(message.text) : message.text);
+        }
+        if (!isUser) latest = undefined;
         const hasText = typeof message.text === 'string' && message.text.trim();
         if (!hasText) continue;
-        const startsTurn = message.role === 'user' && !/^\s*<local-command-/.test(message.text);
-        if (startsTurn) typed = unconfirmed = undefined;
+        // A note from the host does not end the turn that the user started.
+        const startsTurn = isUser && !isHostText(message.text);
         // Cursor stamps the start of a turn to the minute. Replies share it.
         const dated = source !== 'Cursor' || typeof message.at !== 'string' || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(message.at);
         const ownTime = dated ? dateOf(message.at) : undefined;
@@ -358,41 +373,47 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         // Two short replies can share a minute, so a stamp needs the row too.
         const moment = ownTime ? second : `${second}:${position}`;
         const sender = senderOf(message, row, delegated, automated);
-        const author = sender === 'human' && isPlainCommand(message.text) ? 'unknown' : sender;
-        if (kind === 'history') {
-          // The two copies can differ in time and in text, such as a paste, so
-          // match them by session. Old rows have no session, only a time.
-          if (sessionId ? transcribed.has(`${source}:${sessionKey}`)
-            : nearby.some(offset => typedAt.has(`${source}:${second + offset}`))) continue;
-        } else if (message.role === 'user') {
-          transcribed.add(`${source}:${sessionKey}`);
-          if (author === 'human') typedAt.add(`${source}:${second}`);
-        }
-        const command = message.role === 'user' && skillName(typedName(message.text));
-        if (command) {
-          unconfirmed = command;
-          if (sender === 'human') typed = skillKey(command);
-        }
-        const local = clock(time);
-        if (local.year !== year) continue;
-        const at = time.toISOString();
-        const fingerprint = hash(message.text.trim());
+        const words = isUser ? ownWords(message.text) : message.text;
+        const author = sender === 'human' && !words ? 'unknown' : sender;
+        const text = isUser ? canonical(message.text) : message.text.trim();
+        const fingerprint = hash(text);
+        // Codex can write one prompt as an event and as a response.
         if (message.variant && previous && message.variant !== previous.variant &&
             fingerprint === previous.fingerprint && Math.abs(time - previous.time) <= 5000) {
           previous = undefined;
           continue;
         }
         if (message.variant) previous = { variant: message.variant, fingerprint, time };
+        if (startsTurn) {
+          typed = latest = undefined;
+          const turn = { second, text: text.slice(0, 20_000) };
+          if (kind === 'history') {
+            if (isTranscribed(source, sessionId && sessionKey, turn)) continue;
+          } else for (const key of [`${source}:${sessionKey}`, `${source}:at:${second}`]) {
+            if (!turns.has(key)) turns.set(key, []);
+            turns.get(key).push(turn);
+          }
+        }
+        const contentKey = `${source}:${message.role}:${moment}:${fingerprint}`;
+        const command = startsTurn && typedCommand(message.text);
+        if (command) {
+          const name = orHidden(skillName(command.name), command.name);
+          // Copies of one command share one record, and any copy can prove it.
+          if (!commands.has(contentKey)) {
+            commands.set(contentKey, { name, source, key: skillKey(command.name), control: isControl(command.name, source) });
+          }
+          latest = commands.get(contentKey);
+          if (sender === 'human') typed = latest;
+        }
+        const local = clock(time);
+        if (local.year !== year) continue;
+        const at = time.toISOString();
         // A fork or a resumed copy repeats rows with the same time and text, but
         // it can give them new ids and a new session.
-        const contentKey = `${source}:${message.role}:${moment}:${fingerprint}`;
         const idKey = message.id && `${source}:id:${hash(String(message.id))}`;
-        const duplicate = seen.has(contentKey) || (idKey && seen.has(idKey));
-        seen.add(contentKey);
-        if (idKey) seen.add(idKey);
-        if (duplicate) continue;
+        if (isDuplicate(contentKey, idKey, file, Boolean(command))) continue;
         // One message is one use, so record it once the copies are gone.
-        if (command) record({ kind: 'typed', name: command, chosen: sender === 'human', id: `typed:${contentKey}` }, time, session);
+        if (command) findings.typed(latest, { month: local.month, chosen: sender === 'human' });
 
         if (!stats.has(source)) stats.set(source, { messages: 0, sessions: new Set(), days: new Set(), months: new Set() });
         const entry = stats.get(source);
@@ -402,8 +423,11 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         entry.days.add(local.date);
         entry.months.add(local.month);
         if (sessionId) entry.sessions.add(sessionKey);
-        onMessage({ text: message.text, at, source, author,
-          ...(sessionId ? { session: `${source}:${sessionKey}` } : {}) });
+        const sent = { text: words || message.text, at, source, author,
+          ...(sessionId ? { session: `${source}:${sessionKey}` } : {}) };
+        // Another agent can have written a long prompt. Decide that at the end.
+        if (author === 'human' && written.isLong(words)) held.push([sent, ownTime ? time.getTime() : time.getTime() + MINUTE]);
+        else onMessage(sent);
       }
     } finally {
       await records.return();
@@ -418,6 +442,8 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
       }
     }
   }
+
+  for (const [sent, time] of held) onMessage(written.before(sent.text, time) ? { ...sent, author: 'unknown' } : sent);
 
   for (const [source, entry] of stats) {
     if (entry.first.slice(5, 10) !== '01-01' || entry.last.slice(5, 10) !== '12-31') {

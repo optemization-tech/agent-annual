@@ -44,7 +44,7 @@ test('hosts that a tool rewrote with underscores are left out of connectors', ()
 
 test('ordinary names stay as written', () => {
   for (const value of ['pack:tidy-notes', 'pack:sub:skill', 'Google Drive', 'general-purpose', 'generalPurpose', 'Skill 1', 'team-wiki',
-    'Next.js', 'node.js', 'package.json', 'v1.2', 'v1.2.3', 'Notes 2.0', 'review-2026-12-30', 'claude-haiku-4-5-20251001', 'ce_code_review', 'pdf',
+    'Next.js', 'node.js', 'v1.2', 'v1.2.3', 'Notes 2.0', 'review-2026-12-30', 'claude-haiku-4-5-20251001', 'ce_code_review', 'pdf',
     'my_cool_app', 'sk-learn', 'key-results', 'token-saver', 'npm-check', 'hf-search', 'ntn-deploy', 'ntn-workers-deploy', 'Local notes', 'C++', '日本語メモ', 'año-nuevo', 'Q&A',
     '3d-print', '2026 plan', 'top-100', 'pack:2fa', 'EYJAFJALLA']) assert.equal(safeName(value), value);
   assert.equal(connectorName('claude_ai_Google_Drive'), 'Google Drive');
@@ -58,7 +58,7 @@ test('a long name is checked quickly', () => {
   assert.ok(performance.now() - started < 1000);
 });
 
-test('a server named after a host stays out of the report, and its calls stay counted', async () => {
+test('a server named after a host gets a neutral label, and its calls stay counted', async () => {
   const file = (path, ...rows) => ({ path, stream: () => new Blob([rows.map(row => JSON.stringify(row)).join('\n')]).stream() });
   const facts = await collect([
     file('.claude/settings.json', { mcpServers: { '10.20.30.40': {} } }),
@@ -66,6 +66,7 @@ test('a server named after a host stays out of the report, and its calls stay co
       content: [{ type: 'tool_use', id: 'a', name: 'mcp__db_internal_acme_example__read', input: {} }] } }),
   ], { year: 2026, timeZone: 'UTC' });
   assert.doesNotMatch(JSON.stringify(facts), /acme|10\.20/);
-  assert.equal(facts.connectors.unnamedCalls, 1);
-  assert.deepEqual(facts.connectors.top, []);
+  assert.equal(facts.connectors.unnamedCalls, 0);
+  assert.deepEqual(facts.connectors.top, [{ name: 'Connector 1', calls: 1, configured: false }]);
+  assert.equal(facts.connectors.configured, 1);
 });

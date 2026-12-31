@@ -67,7 +67,7 @@ test('only known skills count, and commands of the tool itself never do', async 
 
 test('a skill counts as known when history shows it, also after the typed command', async () => {
   // The host loads a skill in the row right after the command.
-  assert.deepEqual((await read([claude([command(start, 'pack:tidy-notes'), loadedBy(start + 1, 'other-folder')])])).calls, [['pack:tidy-notes', 1]]);
+  assert.deepEqual((await read([claude([command(start, 'pack:tidy-notes'), loadedBy(start + 1, 'tidy-notes')])])).calls, [['pack:tidy-notes', 1]]);
   // Here the agent loaded another skill later in the turn.
   assert.deepEqual((await read([claude([command(start, 'garden-script'), skillCall(start + 1, 'kite-log'), loadedBy(start + 2)])])).calls, [['kite-log', 1]]);
   assert.deepEqual((await read([claude([command(start, 'tidy-notes'),
@@ -79,11 +79,11 @@ test('typed skills from history, Cursor and copies count once each', async () =>
     installed('tidy-notes'),
     file('.claude/history.jsonl', [
       { display: '/tidy-notes the shed', timestamp: start, sessionId: 'gone' },
-      { display: '/tidy-notes the attic', timestamp: start + 60_000 - 200, sessionId: 'one' },
+      { display: '/tidy-notes fictional words', timestamp: start + 60_000 - 200, sessionId: 'one' },
       { display: '/tidy-notes/list.txt is a path', timestamp: start + 90_000, sessionId: 'gone' }]),
     claude([command(start + 60_000, 'tidy-notes')]),
     file('.claude/projects/demo/copy.jsonl', [command(start + 60_000, 'tidy-notes', { sessionId: 'copy', uuid: 'new' })]),
-    cursor([cursorTurn('/tidy-notes the desk')]),
+    file('.cursor/skills/tidy-notes/SKILL.md'), cursor([cursorTurn('/tidy-notes the desk')]),
   ]);
   assert.deepEqual(calls, [['tidy-notes', 3]]);
 });
@@ -122,12 +122,12 @@ test('only the start of a message can mark it as sent by a machine', async () =>
   const authors = async (...texts) => (await read([claude(texts.map((text, index) => user(start + index * 1000, text)))])).sent.map(({ author }) => author);
   assert.deepEqual(new Set(await authors(
     'Please fix this file:\n/work/app/main.js', '/work/app/main.js is broken', '<my_component>\n  <p>why is this red?</p>', '<error-message> is missing',
-    'Explain this tag:\n<environment_context>', 'Look at the first line:\n# AGENTS.md instructions', '<command-name>/tidy-notes</command-name>',
-    '<bash-input>ls</bash-input>', '<pasted_content>notes</pasted_content>', '<my_component>x</my_component> is red. Why?',
+    'Explain this tag:\n<environment_context>', 'Look at the first line:\n# AGENTS.md instructions', '/tidy-notes the shed',
+    '<bash-input>ls</bash-input>', 'Read this <pasted_content>notes</pasted_content>', '<my_component>x</my_component> is red. Why?',
     'Why is this red?\n<my_component>x</my_component>', '<my_card>A</my_card> sits above <my_card>B</my_card>', '<my-element>\n  <p>x</p>\n</my-element>',
   )), new Set(['human']));
   assert.deepEqual(new Set(await authors(
-    '/clear', '/tidy-notes the shed', '<environment_context>x</environment_context>', '<user_instructions>x', '<system-reminder>x', '<system_reminder>x',
+    '/clear', '<command-name>/tidy-notes</command-name>', '<pasted_content>notes</pasted_content>', '<environment_context>x</environment_context>', '<user_instructions>x', '<system-reminder>x', '<system_reminder>x',
     '<task-notification>\n', '<local-command-stdout>x', '<skill>\n<name>x</name>', '<turn_aborted>\n', '<subagent_notification>x', '<user-prompt-submit-hook>x',
     '<apps_instructions>x', '<teammate-message from="x">hi', '# AGENTS.md instructions for x', 'A note first.\nYou are working inside Orca, a tool.', 'x\n=== TASK ===\ny',
     'Reply with orca orchestration send', '<realtime_delegation>x', '<recommended_plugins>\nx', '<send_user_message_question_reply>x',
@@ -172,7 +172,7 @@ test('a skill with an unread folder still counts when its own call follows the t
 test('the two Codex copies of one typed command are one use, also across a second', async () => {
   const at = Date.parse('2026-05-04T15:00:00.900Z');
   const text = '/tidy-notes the shed';
-  const { calls, sent } = await read([installed('tidy-notes'), file('.codex/sessions/2026/05/04/rollout-demo.jsonl', [
+  const { calls, sent } = await read([file('.codex/skills/tidy-notes/SKILL.md'), file('.codex/sessions/2026/05/04/rollout-demo.jsonl', [
     { type: 'session_meta', timestamp: iso(at - 1000), payload: { id: 'five', source: 'cli' } },
     { type: 'event_msg', timestamp: iso(at), payload: { type: 'user_message', message: text } },
     { type: 'response_item', timestamp: iso(at + 200), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } },

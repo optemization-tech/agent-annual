@@ -1,4 +1,4 @@
-import { connectorKey, skillKey, subagentKey } from './names.mjs';
+import { connectorKey, isHidden, sameSkill, skillKey, subagentKey } from './names.mjs';
 
 const byCount = (count) => (a, b) => b[count] - a[count] || (a.name < b.name ? -1 : 1);
 const add = (map, key, amount = 1) => map.set(key, (map.get(key) ?? 0) + amount);
@@ -18,13 +18,15 @@ export function createFindings() {
   const scoped = new Map();
   const identified = new Map();
   const typed = [];
-  const confirmed = new Set();
+  const skillCalls = [];
+  const callsById = new Map();
+  const confirmed = [];
   const toolsets = new Map();
   const subagents = new Map();
   const sessions = new Map();
   const ruleMonths = new Map();
   const memoryNotes = new Map();
-  const installed = new Set();
+  const installed = new Map();
   const configured = new Map();
   const events = new Map();
   let unnamed = 0;
@@ -56,27 +58,38 @@ export function createFindings() {
   }
 
   return {
-    // A skill that the setup or the history shows. A typed name needs this.
-    confirm: name => confirmed.add(skillKey(name)),
-    installed: name => installed.add(skillKey(name)),
+    // A skill that history shows outside the chosen year. A typed name needs this.
+    confirm: (name, source) => confirmed.push({ name, source }),
+    installed(name, source) {
+      const key = skillKey(name);
+      if (!installed.has(key)) installed.set(key, new Set());
+      installed.get(key).add(source);
+    },
+    // The same record can still get its proof from a later row.
+    typed: (command, { month, chosen }) => typed.push({ command, month, chosen }),
     configured: name => configured.set(connectorKey(name), name),
     hook: event => { if (/^[A-Za-z]{1,40}$/.test(event)) add(events, event); },
-    call({ kind, name, path, inferred, server, tool, scoped: project, chosen, repeats }, { id, month, session }) {
-      // A copied session repeats its calls with the same ids. A file read can
-      // also repeat within a session, so count that skill once there.
-      const keys = kind === 'skill' && inferred ? [id, `read:${session}:${name}`] : [id];
-      const repeated = keys.some(key => seen.has(key));
-      for (const key of keys) seen.add(key);
-      if (repeated) return;
-      if (kind === 'typed') {
-        typed.push({ name, month, chosen });
+    call({ kind, name, path, inferred, server, tool, scoped: project, source, command, file }, { id, copyId, month, session }) {
+      if (kind === 'skill') {
+        // This call shows that the typed name is a skill. The command counts.
+        if (command) command.called = true;
+        // A copied session repeats its calls, with the same ids or the same times.
+        const copied = callsById.get(copyId);
+        const prior = callsById.get(id) ?? (copied?.file !== file ? copied : undefined);
+        const entry = prior ?? { name, source, month, inferred, file };
+        callsById.set(id, entry);
+        if (copyId && !copied) callsById.set(copyId, entry);
+        entry.typed ||= Boolean(command);
+        // A file read can repeat within a session, so count that skill once there.
+        const read = inferred && `read:${session}:${name}`;
+        if (prior || seen.has(read)) return;
+        if (read) seen.add(read);
+        skillCalls.push(entry);
         return;
       }
-      if (repeats) {
-        // The typed command counts. This call shows that its name is a skill.
-        confirmed.add(skillKey(name));
-        return;
-      }
+      // A copied session repeats its calls with the same ids.
+      if (seen.has(id)) return;
+      seen.add(id);
       calls++;
       if (kind === 'rule') return add(ruleMonths, month);
       if (kind === 'memory') {
@@ -107,9 +120,7 @@ export function createFindings() {
           if (!toolsets.has(key)) toolsets.set(key, new Set());
           if (tool) toolsets.get(key).add(tool);
         } else unnamed++;
-        return;
       }
-      if (name) use(name, month, inferred);
     },
     finish({ hooksRead, connectorsRead, counts }) {
       const mostUsed = names => [...names].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))[0][0];
@@ -126,19 +137,29 @@ export function createFindings() {
           unnamedServers++;
         }
       }
-      const known = [...new Set([...connectors.keys(), ...configured.keys()])].sort((a, b) => b.length - a.length);
+      const servers = [...new Set([...connectors.keys(), ...configured.keys()])].sort((a, b) => b.length - a.length);
       for (const [server, count] of scoped) {
-        const key = known.find(name => connectorKey(server).endsWith(`_${name}`));
+        const key = servers.find(name => connectorKey(server).endsWith(`_${name}`));
         if (!key) unnamed += count;
         else connector(configured.get(key) ?? spelling(key), count);
       }
-      const isSkill = new Set([...installed, ...confirmed, ...skills.keys()]);
-      for (const { name, month, chosen } of typed) {
-        if (!chosen || !isSkill.has(skillKey(name))) continue;
-        use(name, month);
+      calls += skillCalls.length;
+      const own = skillCalls.filter(entry => entry.name && !entry.typed);
+      for (const { name, month, inferred } of own) use(name, month, inferred);
+      // The setup or the history of the same tool must show the skill. A command
+      // of the tool itself can share its name, so that needs proof from its turn.
+      const shown = [...confirmed, ...skillCalls.filter(({ name }) => name)];
+      const known = ({ name, source, key, control, loaded, called, builtIn }) => loaded || called || (!control && !builtIn &&
+        (installed.get(key)?.has(source) || shown.some(entry => entry.source === source && sameSkill(entry.name, name))));
+      const real = typed.filter(({ command }) => known(command));
+      for (const { command, month, chosen } of real) {
+        if (!chosen) continue;
+        use(command.name, month);
         calls++;
       }
-      const used = new Set([...skills.keys(), ...typed.map(({ name }) => skillKey(name))]);
+      const used = new Set([...skills.keys(), ...real.map(({ command }) => skillKey(command.name))]);
+      // A name that could hold a secret never leaves here. Its place stands in.
+      const show = (label, top) => top.map((entry, index) => isHidden(entry.name) ? { ...entry, name: `${label} ${index + 1}` } : entry);
       const active = [...connectors].map(([key, spellings]) => ({
         name: spelling(key),
         calls: [...spellings.values()].reduce((sum, count) => sum + count, 0),
@@ -154,16 +175,16 @@ export function createFindings() {
       const topMemory = busiest(notes);
       return {
         skills: {
-          top: [...skills.values()].map(({ spellings, ...entry }) => ({ name: mostUsed(spellings), ...entry }))
-            // Calls decide the rank. File reads only break a tie.
-            .sort((a, b) => b.count - b.inferred - (a.count - a.inferred) || byCount('inferred')(a, b)),
+          // Calls decide the rank. File reads only break a tie.
+          top: show('Skill', [...skills.values()].map(({ spellings, ...entry }) => ({ name: mostUsed(spellings), ...entry }))
+            .sort((a, b) => b.count - b.inferred - (a.count - a.inferred) || byCount('inferred')(a, b))),
           used: skills.size,
           installed: counts.skills,
           neverUsed: counts.skills === null || !calls ? null
-            : [...installed].filter(name => !used.has(name)).length,
+            : [...installed.keys()].filter(name => !used.has(name)).length,
         },
         connectors: {
-          top: active,
+          top: show('Connector', active),
           used: active.length,
           configured: connectorsRead ? configured.size : null,
           neverCalled: !connectorsRead || !calls ? null
@@ -172,9 +193,9 @@ export function createFindings() {
           unnamedServers,
         },
         subagents: {
-          top: [...subagents.values()].map(spellings => ({
+          top: show('Subagent', [...subagents.values()].map(spellings => ({
             name: mostUsed(spellings), runs: [...spellings.values()].reduce((sum, runs) => sum + runs, 0),
-          })).sort(byCount('runs')),
+          })).sort(byCount('runs'))),
           used: subagents.size,
           mostInOneSession: sessions.size ? Math.max(...sessions.values()) : null,
         },

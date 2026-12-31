@@ -170,7 +170,7 @@ test('machine-sent turns are not credited to the person', async () => {
     file('.codex/sessions/app.jsonl', [codexSay('<environment_context>x</environment_context>'), codexSay('hello')]),
   ], { ...options, onMessage: ({ author }) => authors.push(author) });
   assert.deepEqual(authors, ['human', 'human', 'unknown', 'unknown', 'unknown', 'unknown',
-    'human', 'human', 'unknown', 'unknown', 'unknown', 'human']);
+    'human', 'unknown', 'unknown', 'unknown', 'unknown', 'human']);
 });
 
 test('names reject paths, prose, identifiers and credential shapes', () => {
