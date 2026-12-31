@@ -1,5 +1,7 @@
 # How the Judgment Day score works
 
+**This score is not released yet.** The model can read calm criticism as frustration. A normal run shows the verdicts and no score. This page describes the code for a later version.
+
 A small model on your computer reads each message you wrote and gives it one label. Your messages never leave the computer.
 
 | Label | Meaning |

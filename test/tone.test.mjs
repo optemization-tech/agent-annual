@@ -7,7 +7,7 @@ import test from 'node:test';
 import { prepareTone } from '../bin/agent-annual.mjs';
 import { createScorer } from '../src/score/index.mjs';
 import { ladder } from '../src/score/ladder.mjs';
-import { MODEL_SIZE, combine, createTone, toneScore } from '../src/score/tone.mjs';
+import { combine, createTone, toneScore } from '../src/score/tone.mjs';
 import { labels } from '../src/tone/head.mjs';
 import { MODEL, downloadModel, hasModel, loadClassifier, threadCount } from '../src/tone/model.mjs';
 import { ownWords, pieces } from '../src/tone/text.mjs';
@@ -164,7 +164,6 @@ test('a download installs only files that match their size and checksum', async 
   } finally {
     await rm(directory, { recursive: true });
   }
-  assert.equal(`${Math.round(MODEL.bytes / 1e6)} MB`, MODEL_SIZE);
   assert.equal(MODEL.files.reduce((sum, { bytes }) => sum + bytes, 0), MODEL.bytes);
   assert.deepEqual([threadCount(1), threadCount(8), threadCount(64)], [1, 4, 8]);
 });

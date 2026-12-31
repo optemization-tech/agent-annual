@@ -2,6 +2,7 @@ import { demoForYear } from './demo-data.mjs';
 import { collect, cursorMissingDates } from '../src/import/index.mjs';
 import { createScorer } from '../src/score/index.mjs';
 import { classify } from '../src/import/paths.mjs';
+import { toolYear } from './findings.mjs';
 import { render } from './story.mjs';
 import { openLearning } from './learn.mjs';
 import { createServices } from './services.mjs';
@@ -15,6 +16,13 @@ export function coverage(facts) {
     .map(date => Date.parse(`${date.slice(0, 10)}T00:00:00Z`));
   const days = (Math.max(...dates) - Math.min(...dates)) / 86_400_000 + 1;
   return days <= 31 ? 'confirm' : 'ready';
+}
+
+// The note about Cursor is a banner only when the Setup screen shows Cursor.
+// The import notes hold it in each case.
+export function importNotes(report, diagnostics) {
+  const shown = toolYear(report.sources, report.year).rows.some(({ name }) => name === 'Cursor');
+  return { banner: shown && diagnostics.includes(cursorMissingDates) ? cursorMissingDates : undefined, notes: diagnostics };
 }
 
 export async function* browserFiles(files) {
@@ -49,15 +57,12 @@ export function start() {
   let year = currentYear;
 
   function finish(report, isDemo = false, diagnostics = []) {
-    // The note about Cursor belongs on screen only when Cursor is on screen.
-    const cursorNote = diagnostics.includes(cursorMissingDates) && report.sources.some(({ name }) => name === 'Cursor')
-      ? cursorMissingDates : undefined;
-    const notes = diagnostics.filter(note => note !== cursorNote);
+    const { banner, notes } = importNotes(report, diagnostics);
     const actions = {
       download: downloadImage,
       wallpaper: downloadWallpaper,
       sample: isDemo,
-      coverageNote: cursorNote,
+      coverageNote: banner,
       ...(notes.length ? { showImportNotes: () => openImportNotes(notes) } : {}),
       restart: () => {
         inputs.length = 0;

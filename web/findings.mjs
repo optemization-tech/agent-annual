@@ -81,36 +81,29 @@ function shortCode(name) {
     plugins.some(plugin => split(plugin.toLowerCase()).map(word => word[0]).join('') === code);
 }
 
-// Shows "Grill me" for pack:grill-me, and "Tidy" or "PT tidy" for
+// Shows "Grill me" for pack:grill-me, and "PT tidy" for both pt-tidy and
 // pack-tools:pt-tidy.
-export function readable(name, keepCode = false) {
+export function readable(name) {
   const own = name.split(':').at(-1) || name;
-  const coded = shortCode(name);
   const [first, ...rest] = split(own);
   if (!first) return own;
-  const lead = coded ? keepCode && first.toUpperCase()
-    : !name.includes(':') && /^[a-z]{2,3}$/i.test(first) && !shortWords.has(first.toLowerCase()) ? first.toUpperCase() : first;
-  const words = [lead, ...rest].filter(Boolean).map(word => acronyms.has(word) ? word.toUpperCase() : word).join(' ');
+  const isCode = shortCode(name) || (/^[a-z]{2,3}$/i.test(first) && !shortWords.has(first.toLowerCase()));
+  const words = [isCode ? first.toUpperCase() : first, ...rest].map(word => acronyms.has(word) ? word.toUpperCase() : word).join(' ');
   return words[0].toUpperCase() + words.slice(1);
 }
 
 const isUnnamed = name => name.toLowerCase() === 'default';
 
-export function helperName(name, keepCode = false) {
+export function helperName(name) {
   if (isUnnamed(name)) return 'Unnamed helper';
-  return readable(/^[a-z]/.test(name) ? name.replace(/([a-z])([A-Z][a-z])/g, (_, before, after) => `${before} ${after.toLowerCase()}`) : name, keepCode);
+  return readable(/^[a-z]/.test(name) ? name.replace(/([a-z])([A-Z][a-z])/g, (_, before, after) => `${before} ${after.toLowerCase()}`) : name);
 }
 
-// Adds a label to each entry. Dropping a short code can make two names equal,
-// so those keep the code. Pass the whole list of the report.
-function labeled(top, label) {
-  const seen = new Map();
-  for (const { name } of top) {
-    const key = label(name).toLowerCase();
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-  }
-  return top.map(entry => ({ ...entry, label: label(entry.name, seen.get(label(entry.name).toLowerCase()) > 1) }));
-}
+const labeled = (top, label) => top.map(entry => ({ ...entry, label: label(entry.name) }));
+
+// An image can show these names, and a name can reveal a tool or a client.
+export const showsRealNames = ({ namesHidden, skills, connectors, subagents }) =>
+  !namesHidden && [skills, connectors, subagents].some(group => group?.top?.length > 0);
 
 export function percent(part, whole) {
   const share = Math.round(100 * part / whole);

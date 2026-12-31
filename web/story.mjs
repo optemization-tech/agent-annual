@@ -447,11 +447,45 @@ function annual(report) {
 export function render(root, report, actions = {}) {
   let step = 0;
   let opened = false;
+  let noticed = false;
   const saved = savedAnonymize();
   if (saved) report.namesHidden = saved === 'on';
   const shell = element('div', 'aa-shell');
   shell.tabIndex = -1;
   root.replaceChildren(shell);
+
+  function setNamesHidden(hidden) {
+    report.namesHidden = hidden;
+    saveAnonymize(hidden);
+    show();
+    shell.classList.add('aa-still');
+  }
+
+  // Shown once, before the first image. Each choice clicks the image button
+  // again inside its own click, because the clipboard needs a user action.
+  function askAboutNames(key) {
+    const dialog = element('dialog', 'aa-notice');
+    const title = element('h2', '', 'Your images show real names');
+    title.id = 'aa-notice-title';
+    dialog.setAttribute('aria-labelledby', title.id);
+    const choose = hide => () => {
+      noticed = true;
+      dialog.close();
+      dialog.remove();
+      if (hide) setNamesHidden(true);
+      const control = shell.querySelector(`[data-action="${key}"]`);
+      control.focus();
+      control.click();
+    };
+    const choices = element('div', 'aa-actions');
+    choices.append(button('Anonymize names', choose(true), 'aa-next'), button('Continue', choose(false)));
+    dialog.append(title, element('p', '', 'An image shows the real names of your skills, connectors and subagents. A name can reveal a tool or a client.'), choices);
+    // The arrow keys of the shell would change the chapter behind the notice.
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    shell.append(dialog);
+    dialog.showModal();
+  }
 
   function show(focus = false) {
     const name = sections[step];
@@ -504,6 +538,10 @@ export function render(root, report, actions = {}) {
     function addAction(key, label, receiver, args = []) {
       if (typeof actions[key] !== 'function') return;
       const control = button(label, async () => {
+        if (args.length && !noticed && !actions.sample && find.showsRealNames(report)) {
+          askAboutNames(key);
+          return;
+        }
         control.disabled = true;
         status.textContent = '';
         try {
@@ -515,6 +553,7 @@ export function render(root, report, actions = {}) {
           control.disabled = false;
         }
       });
+      control.dataset.action = key;
       receiver.append(control);
     }
     const anonymize = element('label', 'aa-switch');
@@ -523,10 +562,7 @@ export function render(root, report, actions = {}) {
     toggle.setAttribute('role', 'switch');
     toggle.checked = Boolean(report.namesHidden);
     toggle.addEventListener('change', () => {
-      report.namesHidden = toggle.checked;
-      saveAnonymize(toggle.checked);
-      show();
-      shell.classList.add('aa-still');
+      setNamesHidden(toggle.checked);
       shell.querySelector('.aa-switch input').focus();
     });
     anonymize.append(toggle, 'Anonymize names');

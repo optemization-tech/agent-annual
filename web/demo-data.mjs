@@ -67,6 +67,13 @@ export const demo = {
     ],
     observations: ['Your busiest hour was 2 PM, local time.', 'Tuesday was your busiest day of the week.', 'Your longest streak was 19 days in a row.'],
   },
+  judgment: createTone().finish(12694),
+};
+demo.persona = personaFor({ ...demo, days: 201 });
+
+// The score is not released. Only tests and the design page use this sample.
+export const scored = {
+  ...demo,
   judgment: {
     score: 85, verdict: ladder[5].name, tier: 5, ladder,
     messageTones: {
@@ -94,7 +101,6 @@ export const demo = {
     coverage: 'The tone model rated 11,015 of the 11,490 messages you wrote to your agents. It set aside 1,204 with only pasted text.',
   },
 };
-demo.persona = personaFor({ ...demo, days: 201 });
 
 const drop = reason => ({ count: null, busiestMonth: null, drop: true, reason });
 
@@ -113,9 +119,7 @@ export const sparse = {
     busiestHour: null, busiestWeekday: null, longestStreak: null, longestSession: null,
     longestMessageWords: null, messageLength: [], observations: [],
   },
-  judgment: {
-    ...createTone().finish(0),
-  },
+  judgment: createTone().finish(0),
   persona: null,
 };
 
@@ -149,13 +153,6 @@ export function demoForYear(year) {
     year,
   };
 }
-
-export const unrated = {
-  ...demo,
-  judgment: {
-    ...createTone().finish(demo.habits.messages),
-  },
-};
 
 // A history with file reads and no skill calls, as Codex writes it.
 export const loaded = {

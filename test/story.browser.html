@@ -80,7 +80,37 @@
       }
       if (/\bcues?\b/i.test(hidden.textContent)) throw new Error('A chapter says cue.');
     }
-    document.querySelector('output').textContent = 'PASS: hidden names, sparse headline, verdict, ladder and chart keys at 1280px, 390px and 320px';
+    for (const [choice, hides] of [['Continue', false], ['Anonymize names', true]]) {
+      localStorage.removeItem('agent-annual:anonymize-names');
+      const root = document.createElement('div');
+      document.body.append(root);
+      const saved = [];
+      const actions = { download: screen => { saved.push(screen); }, copy: screen => { saved.push(screen); } };
+      const report = { ...demo, namesHidden: false };
+      render(root, report, actions);
+      const press = name => [...root.querySelectorAll('button')].filter(({ textContent }) => textContent === name).at(-1).click();
+      press('Download image');
+      let notice = root.querySelector('dialog[open]');
+      if (saved.length || !/real names of your skills, connectors and subagents/.test(notice?.textContent)) throw new Error('The first image has no notice.');
+      notice.close();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      press('Download image');
+      if (saved.length || !root.querySelector('dialog[open]')) throw new Error('Closing the notice is not a choice.');
+      press(choice);
+      if (saved.length !== 1 || saved[0] !== root.querySelector('.aa-screen')) throw new Error(choice + ' does not save the screen in view.');
+      if (report.namesHidden !== hides || saved[0].textContent.includes('Release notes') === hides) throw new Error(choice + ' shows the wrong names.');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      press('Copy as image');
+      if (saved.length !== 2 || root.querySelector('dialog[open]')) throw new Error('The notice shows more than once.');
+      root.remove();
+    }
+    localStorage.removeItem('agent-annual:anonymize-names');
+    const sample = document.createElement('div');
+    let images = 0;
+    render(sample, { ...demo }, { sample: true, download: () => { images++; } });
+    sample.querySelector('[data-action="download"]').click();
+    if (images !== 1) throw new Error('Fictional names need no notice.');
+    document.querySelector('output').textContent = 'PASS: notice before the first image, hidden names, sparse headline, verdict, ladder and chart keys at 1280px, 390px and 320px';
   } catch (error) {
     document.querySelector('output').textContent = 'FAIL: ' + error.message;
   }

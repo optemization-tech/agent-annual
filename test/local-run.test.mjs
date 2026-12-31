@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readdir, realpath, symlink, utimes, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { rateTone, prepareTone, skipWarning } from '../bin/agent-annual.mjs';
+import { fileURLToPath } from 'node:url';
+import { rateTone, prepareTone, skipWarning, wantsTone } from '../bin/agent-annual.mjs';
 import { createScorer } from '../src/score/index.mjs';
 import { downloadModel } from '../src/tone/model.mjs';
 import { verdictFindings } from '../web/findings.mjs';
@@ -40,6 +42,44 @@ test('model load and rate failures replace the download prompt, and close errors
     assert.doesNotMatch(verdictFindings(report.judgment).reason, /--tone/u);
     assert.equal(lines.at(-1), 'The tone model could not finish. Your recap will show the verdicts without a score.');
     if (lines.length === 2) assert.equal(lines[0], 'Rating your messages on this computer. A large history can take several minutes.');
+  }
+});
+
+test('the score needs the experimental flag, and --tone says that it is not released', () => {
+  const lines = [];
+  const log = line => lines.push(line);
+  assert.equal(wantsTone({}, log), false);
+  assert.equal(wantsTone({ 'no-tone': true }, log), false);
+  assert.equal(wantsTone({ 'experimental-tone': true }, log), true);
+  assert.deepEqual(lines, []);
+  assert.equal(wantsTone({ tone: true }, log), false);
+  assert.deepEqual(lines, ['The Judgment Day score is not released yet. Your recap will show the verdicts without a score.']);
+});
+
+test('the command never names the flag, the model or a download to a normal user', async () => {
+  const command = fileURLToPath(new URL('../bin/agent-annual.mjs', import.meta.url));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'annual-tone-')));
+  const run = (...args) => new Promise((resolve, reject) => {
+    // A cache folder with nothing in it, so a model on this computer has no effect.
+    const child = spawn(process.execPath, [command, ...args], { env: { ...process.env, HOME: root, XDG_CACHE_HOME: root } });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => {
+      output += chunk;
+      if (/Press Ctrl\+C/.test(output)) child.kill();
+    });
+    child.on('error', reject);
+    child.on('exit', () => resolve(output));
+  });
+  try {
+    await mkdir(join(root, '.claude'));
+    const [help, plain, asked] = await Promise.all([run('--help'), run('--yes', '--no-open', '--root', join(root, '.claude')),
+      run('--yes', '--no-open', '--tone', '--root', join(root, '.claude'))]);
+    assert.match(help, /^Usage:/);
+    assert.match(plain, /Open the private Annual/);
+    assert.match(asked, /score is not released yet[^]*Open the private Annual/);
+    for (const output of [help, plain, asked]) assert.doesNotMatch(output, /tone|model|download/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
 

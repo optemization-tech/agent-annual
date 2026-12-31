@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { displayReport } from '../src/score/names.mjs';
-import { demo, demoForYear, loaded, long, sparse, unrated } from '../web/demo-data.mjs';
+import { demo, demoForYear, loaded, long, scored, sparse } from '../web/demo-data.mjs';
+import { importNotes } from '../web/entry.mjs';
+import { cursorMissingDates } from '../src/import/index.mjs';
 import * as find from '../web/findings.mjs';
 
 const everything = report => JSON.stringify([
@@ -92,17 +94,18 @@ test('year-scoped findings do not claim missing history proves never or joined',
 });
 
 test('the ladder has a place only with a score', () => {
-  assert.equal(find.verdictFindings(demo.judgment).tier.name, demo.judgment.verdict);
-  const none = find.verdictFindings(unrated.judgment);
-  assert.equal(none.tier, null);
-  assert.match(none.reason, /--tone.*135 MB/);
-  assert.equal(find.toneFindings(unrated.judgment.messageTones), null);
-  assert.match(find.verdictFindings(sparse.judgment).reason, /no messages to read/);
+  assert.equal(find.verdictFindings(scored.judgment).tier.name, scored.judgment.verdict);
+  assert.equal(find.toneFindings(demo.judgment.messageTones), null);
+  for (const { judgment } of [demo, long, loaded, sparse]) {
+    assert.equal(find.verdictFindings(judgment).tier, null);
+    assert.equal(find.verdictFindings(judgment).reason, 'Your personal score comes in a later version.');
+  }
+  const none = find.verdictFindings(demo.judgment);
   assert.equal(none.rungs[0].max, 100);
 });
 
 test('tone labels use plain words, largest first', () => {
-  const { headline, labels } = find.toneFindings(demo.judgment.messageTones);
+  const { headline, labels } = find.toneFindings(scored.judgment.messageTones);
   assert.equal(headline, 'You were kind 30% of the time.');
   assert.deepEqual(labels.map(({ name }) => name), ['Neutral', 'Kind', 'Curt', 'Frustrated']);
   const none = { kind: 0, neutral: 50, curt: 0, frustrated: 0, rated: 50 };
@@ -111,10 +114,13 @@ test('tone labels use plain words, largest first', () => {
 
 test('the Annual picks up to six findings and never pads a thin year', () => {
   assert.equal(find.highlights({ habits: { longestStreak: { days: 4, first: '2026-03-02', last: '2026-03-05' } } }).length, 1);
-  for (const report of [demo, unrated, long]) assert.equal(find.highlights(report).length, 6);
+  for (const report of [demo, scored, long]) assert.equal(find.highlights(report).length, 6);
   assert.deepEqual(find.highlights(sparse), []);
   assert.deepEqual(find.highlights({}), []);
-  assert.equal(find.highlights(demo)[0].value, 'Spared, With Honors');
+  assert.equal(find.highlights(scored)[0].value, 'Spared, With Honors');
+  // Without a score, another finding takes that place on the share card.
+  assert.equal(find.highlights(demo)[0].value, 'Release notes');
+  assert.ok(!find.highlights(demo).some(({ chapter, text }) => chapter === 2 || /score|Judgment/i.test(text)));
 });
 
 test('hidden names leave no real name in any finding', () => {
@@ -176,7 +182,7 @@ test('file reads never lead, unless the history has no call at all', () => {
 
 test('names read as words, keep their acronyms and never cut inside a word', () => {
   assert.deepEqual(['grill-me', 'pack:ce_code_review', 'tdd', 'orca-cli', 'Skill 1'].map(find.readable),
-    ['Grill me', 'Ce code review', 'TDD', 'Orca CLI', 'Skill 1']);
+    ['Grill me', 'CE code review', 'TDD', 'Orca CLI', 'Skill 1']);
   assert.deepEqual(['generalPurpose', 'pack:general-purpose', 'Explore', 'default', 'Subagent 1'].map(find.helperName),
     ['General purpose', 'General purpose', 'Explore', 'Unnamed helper', 'Subagent 1']);
   assert.equal(find.shorten('Quarterly inventory reconciliation', 24), 'Quarterly inventory…');
@@ -184,11 +190,13 @@ test('names read as words, keep their acronyms and never cut inside a word', () 
     'Your busiest helpers had no name.');
 });
 
-test('a short code from the plugin name is dropped, unless two names then match', () => {
+test('a short code from the plugin name stays on every skill, in capitals', () => {
   const labels = (...names) => find.skillUse({ top: names.map(name => ({ name, count: 2, inferred: 0 })) }).list.map(({ label }) => label);
   assert.deepEqual(labels('garden-tools:gt-seed-review', 'garden-tools:GT_plan', 'garden-tools:water', 'garden-tools:gt', 'garden-tools:beds:gt-pdf'),
-    ['Seed review', 'Plan', 'Water', 'Gt', 'PDF']);
-  assert.deepEqual(labels('garden-tools:gt-plan', 'pond-care:pc-plan', 'garden-tools:gt-work'), ['GT plan', 'PC plan', 'Work']);
+    ['GT seed review', 'GT plan', 'Water', 'GT', 'GT PDF']);
+  assert.deepEqual(labels('compound-engineering:ce-plan', 'ce-doc-review', 'compound-engineering:ce_work', 'all-day:ad-plan'),
+    ['CE plan', 'CE doc review', 'CE work', 'AD plan']);
+  assert.deepEqual(labels('garden-tools:gt-plan', 'pond-care:pc-plan', 'garden-tools:gt-work'), ['GT plan', 'PC plan', 'GT work']);
   assert.deepEqual(labels('garden-tools:gt-plan', 'plan'), ['GT plan', 'Plan']);
   assert.deepEqual(labels('gt-plan', 'xyz', 'bug-hunt', 'new-bed', 'my-list', 'Skill 1'),
     ['GT plan', 'XYZ', 'Bug hunt', 'New bed', 'My list', 'Skill 1']);
@@ -197,31 +205,30 @@ test('a short code from the plugin name is dropped, unless two names then match'
   const read = { name: 'plan', count: 9, inferred: 9 };
   const called = { name: 'garden-tools:gt-plan', count: 4, inferred: 0, first: '2026-03', last: '2026-04' };
   assert.equal(find.skillFindings({ top: [called, read] }).headline, 'GT plan was your go-to.');
-  assert.equal(find.highlights({ skills: { top: [called] } })[0].value, 'Plan');
   assert.equal(find.highlights({ skills: { top: [called, read] } })[0].value, 'GT plan');
 
   const crew = find.subagentFindings({ top: [{ name: 'garden-tools:gt-scout', runs: 5 }, { name: 'explorer', runs: 2 }] });
-  assert.deepEqual(crew.top.map(({ label }) => label), ['Scout', 'Explorer']);
-  assert.equal(crew.usual, 'Scout was your usual pick.');
+  assert.deepEqual(crew.top.map(({ label }) => label), ['GT scout', 'Explorer']);
+  assert.equal(crew.usual, 'GT scout was your usual pick.');
   const hidden = displayReport({ namesHidden: true, skills: { top: [called, read] } });
   assert.deepEqual(find.skillUse(hidden.skills).list.map(({ label }) => label), ['Skill 1']);
 });
 
 test('kind messages by month and by tool need enough rated messages', () => {
-  assert.equal(find.kindByMonth(demo.judgment.messageTones).headline, 'August was your kindest month.');
-  assert.equal(find.kindByTool(demo.judgment.messageTones).headline, 'You were kindest to Claude Code.');
+  assert.equal(find.kindByMonth(scored.judgment.messageTones).headline, 'August was your kindest month.');
+  assert.equal(find.kindByTool(scored.judgment.messageTones).headline, 'You were kindest to Claude Code.');
   const month = (number, rated, kind) => ({ month: `2026-0${number}`, rated, kind });
   assert.equal(find.kindByMonth({ months: [month(1, 5, 5), month(2, 40, 10)] }), null);
   assert.equal(find.kindByMonth({ months: [month(1, 40, 10), month(2, 40, 10)] }).headline, 'No single month was the kindest.');
   assert.equal(find.kindByTool({ tools: [{ name: 'Codex', rated: 400, kind: 90 }] }), null);
-  const { months, tools, rated, kind } = demo.judgment.messageTones;
+  const { months, tools, rated, kind } = scored.judgment.messageTones;
   for (const list of [months, tools]) {
     assert.deepEqual([list.reduce((sum, entry) => sum + entry.rated, 0), list.reduce((sum, entry) => sum + entry.kind, 0)], [rated, kind]);
   }
 });
 
 test('sample reports use schema version 2, plain copy and the selected year', () => {
-  for (const report of [demo, sparse, long, unrated, loaded]) {
+  for (const report of [demo, scored, sparse, long, loaded]) {
     assert.equal(report.schemaVersion, 2);
     assert.doesNotMatch(everything(report), /\bcues?\b|undefined|NaN|!/i);
   }
@@ -234,4 +241,20 @@ test('sample skills are in the order that the reader writes', () => {
     assert.deepEqual(uses, [...uses].sort((a, b) => b - a));
   }
   assert.doesNotMatch(loaded.persona.description, /skills/);
+});
+
+test('the note about Cursor dates is a banner only when Cursor is on the Setup screen, and always an import note', () => {
+  const cursor = { name: 'Cursor', first: '2026-09-27', last: '2026-11-30', days: 27 };
+  const diagnostics = [cursorMissingDates, 'Codex: could not open a folder.'];
+  assert.deepEqual(importNotes({ year: 2026, sources: [demo.sources[0]] }, diagnostics), { banner: undefined, notes: diagnostics });
+  assert.deepEqual(importNotes({ year: 2026, sources: [demo.sources[0], cursor] }, diagnostics), { banner: cursorMissingDates, notes: diagnostics });
+  assert.deepEqual(importNotes({ year: 2026, sources: [{ name: 'Cursor' }] }, diagnostics).banner, undefined);
+  assert.deepEqual(importNotes({ year: 2026, sources: [cursor] }, []), { banner: undefined, notes: [] });
+});
+
+test('2: the first image needs a notice about real names, unless no real name shows', () => {
+  assert.equal(find.showsRealNames(demo), true);
+  assert.equal(find.showsRealNames({ ...demo, namesHidden: true }), false);
+  assert.equal(find.showsRealNames(sparse), false);
+  assert.equal(find.showsRealNames({ skills: { top: [] }, subagents: { top: [{ name: 'Explore', runs: 1 }] } }), true);
 });

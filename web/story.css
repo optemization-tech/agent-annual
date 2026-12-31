@@ -449,6 +449,17 @@ body { margin: 0; }
 .aa-shell .aa-chapter[aria-current] { border-top-color: var(--accent); color: var(--accent); background: var(--deep); }
 .aa-shell .aa-next { color: #21181d; background: var(--accent); border-color: var(--accent); }
 .aa-actions { flex-wrap: wrap; }
+.aa-notice {
+  width: min(440px, calc(100% - 40px));
+  padding: 22px;
+  border: 1px solid #5a555e;
+  border-radius: 14px;
+  color: #f6f2ed;
+  background: #222129;
+}
+.aa-notice::backdrop { background: #000a; }
+.aa-notice h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+.aa-notice p { margin: 10px 0 18px; color: #d9cfdc; font-size: 14px; line-height: 1.5; }
 .aa-switch { display: flex; align-items: center; gap: 8px; min-height: 35px; padding: 0 6px; cursor: pointer; font-size: 12px; font-weight: 650; }
 .aa-switch input {
   position: relative;

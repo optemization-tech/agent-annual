@@ -34,29 +34,7 @@ The demo uses sample data. Both commands use the
 The `npx --yes` flag accepts the package download. Agent Annual asks separately
 before reading history.
 
-**Get a Judgment Day score (optional)**
-
-The score rates how you talk to your agents. A small model on your computer
-reads each message, so the command asks before it downloads the model. Without
-the model, the recap shows every verdict and no personal score.
-
-| | |
-|---|---|
-| Model | [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small), 8-bit, MIT license |
-| Download | 135 MB, one time, pinned by commit and SHA-256 |
-| Saved in | `~/.cache/agent-annual` (delete this folder to remove it) |
-| Memory | Up to about 1.4 GB while it reads your messages, and about 1 GB until you close the recap |
-| Network | The model download only. Your messages never leave your computer. |
-
-Add `--tone` to approve the download in the command, or `--no-tone` to skip the
-score:
-
-```sh
-npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz -- agent-annual --year 2026 --tone --no-open
-```
-
-See [how the score works](docs/tone.md) and
-[what changed in this version](docs/release-notes.md).
+See [what changed in this version](docs/release-notes.md).
 
 Use `--year` to select an edition. Repeat `--root /absolute/path/.codex` to limit
 the scan. The reader uses history available on this device. Short or missing
@@ -90,10 +68,7 @@ The reader works offline after the page and its assets load. The recap uses
 the actual dates in the selected calendar year, in your local time zone. If the date range
 spans 31 calendar days or less, confirm that it is your complete history since
 you started or add another source. Cursor messages without reliable dates
-stay out of annual counts and scoring.
-
-The browser reader shows every verdict without a personal score. The score needs
-the local command.
+stay out of annual counts.
 
 History text is processed in memory. The local reader has no uploads,
 analytics, or remote assets. Saved images show the visible recap, which uses
@@ -105,7 +80,8 @@ available from the recap.
 ### Anonymize names
 
 Real names of skills, connectors, and subagents show by default. They can reveal
-a tool or a client. Turn on **Anonymize names**, next to the image buttons, to
+a tool or a client. A notice says so before your first image in each run, and it
+offers to hide them. Turn on **Anonymize names**, next to the image buttons, to
 show `Skill 1`, `Connector 1`, and `Subagent 1` in their place. The setting
 applies to every screen and every image, wallpaper, and shared number. Your
 browser remembers it when you reload the page. Each run of the terminal command

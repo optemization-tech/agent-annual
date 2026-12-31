@@ -69,12 +69,14 @@ test('the README installs this version, and the release notes describe it', asyn
   const readme = await read('README.md');
   const links = [...readme.matchAll(/releases\/(?:download|tag)\/(\S+?)(?=[\s)])/g)].map(match => match[1]);
   assert.deepEqual(new Set(links), new Set([`v${version}/agent-annual-${version}.tgz`, `v${version}`]));
-  assert.equal(links.length, 5);
-  const command = readme.match(/^npx .*--tone.*$/m)?.[0] ?? '';
-  assert.match(command, new RegExp(`v${version.replaceAll('.', '\\.')}/`));
+  assert.equal(links.length, 4);
   const notes = await read('docs/release-notes.md');
   assert.equal(notes.match(/^## (\S+)/m)?.[1], version);
-  assert.match(notes, /`--tone`/);
+  // The score is not released, so no page for users offers it or its download.
+  for (const text of [readme, notes, await read('skill/agent-annual/SKILL.md'), await read('dist/entry.mjs')]) {
+    assert.doesNotMatch(text, /--(?:no-|experimental-)?tone\b|135 MB|tone\.md/);
+  }
+  assert.match(await read('docs/tone.md'), /not released/);
 });
 
 test('the packed file has all it needs to show the demo', async () => {

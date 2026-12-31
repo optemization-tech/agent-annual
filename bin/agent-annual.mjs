@@ -96,8 +96,16 @@ function progress(label) {
   };
 }
 
-// The score is optional. It needs a model on this computer, and the user
-// approves that download on its own. Approval to read history is not enough.
+// The model can read calm criticism as frustration, so the score is not
+// released. Only the undocumented --experimental-tone turns it on.
+export function wantsTone(values, log = console.log) {
+  if (values['experimental-tone']) return true;
+  if (values.tone) log('The Judgment Day score is not released yet. Your recap will show the verdicts without a score.');
+  return false;
+}
+
+// The score needs a model on this computer, and the user approves that
+// download on its own. Approval to read history is not enough.
 export async function prepareTone({ choice, interactive, ask = confirm, log = console.log,
   installed = hasModel, download = downloadModel, onFail = () => {} }) {
   if (choice === false) return false;
@@ -111,7 +119,7 @@ export async function prepareTone({ choice, interactive, ask = confirm, log = co
   ].join('\n'));
   if (choice !== true) {
     if (!interactive) {
-      log('Skipped. Add --tone to approve the download. Your recap will show the verdicts without a score.');
+      log('Skipped. The download needs your approval. Your recap will show the verdicts without a score.');
       return false;
     }
     if (!await ask('Download the model? [y/N] ')) {
@@ -160,18 +168,18 @@ async function run() {
       'no-open': { type: 'boolean' },
       tone: { type: 'boolean' },
       'no-tone': { type: 'boolean' },
+      'experimental-tone': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
-    console.log('Usage: agent-annual [--year YYYY] [--root ABSOLUTE_DIRECTORY] [--demo] [--yes] [--no-open] [--tone | --no-tone]');
-    console.log('  --tone     approve the tone model download for your Judgment Day score');
-    console.log('  --no-tone  skip the score');
+    console.log('Usage: agent-annual [--year YYYY] [--root ABSOLUTE_DIRECTORY] [--demo] [--yes] [--no-open]');
     return;
   }
   const currentYear = new Date().getFullYear();
   const year = values.year === undefined ? currentYear : Number(values.year);
   if (!Number.isInteger(year) || year < 2000 || year > currentYear) throw new Error('Choose a valid calendar year.');
+  const rated = wantsTone(values);
   let payload = { demo: true, year };
   if (!values.demo) {
     const roots = values.root ?? ['.claude', '.codex', '.cursor'].map(name => join(homedir(), name));
@@ -180,12 +188,11 @@ async function run() {
       if (!process.stdin.isTTY) throw new Error('Use --yes to authorize local history reads, or use --demo.');
       if (!await confirm(`Read local Agent Annual history for ${year} and open a private recap? [y/N] `)) return;
     }
-    if (values.tone && values['no-tone']) throw new Error('Choose --tone or --no-tone.');
     let toneDownloadFailed = false;
     const skipped = [];
-    const tone = await prepareTone({
-      choice: values.tone ? true : values['no-tone'] ? false : undefined,
-      interactive: Boolean(process.stdin.isTTY && !values.yes),
+    // Without the flag, a model from an earlier run must have no effect.
+    const tone = rated && await prepareTone({
+      choice: true,
       onFail: () => { toneDownloadFailed = true; },
     });
     console.log('Reading local history. Message text stays on this device.');

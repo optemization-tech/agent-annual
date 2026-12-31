@@ -14,9 +14,6 @@ export const MIN_FRUSTRATED_CONFIDENCE = 0.8;
 // One piece of a long message makes it kind only with stronger confidence.
 export const MIN_KIND_PIECE_CONFIDENCE = 0.7;
 
-// The browser cannot import the model file, so a test keeps this in step.
-export const MODEL_SIZE = '135 MB';
-
 const [WARM, NEUTRAL, CURT, FRUSTRATED, ASIDE] = labels.keys();
 const number = (value) => value.toLocaleString('en');
 const strongest = (values) => values.indexOf(Math.max(...values));
@@ -103,13 +100,11 @@ export function createTone({ keepText = false } = {}) {
         score: null, verdict: null, tier: null,
         ladder: ladder.map((tier) => ({ ...tier })),
         messageTones: null,
-        coverage: messages
-          ? failure === 'model'
-            ? 'The tone model could not finish, so there is no score.'
-            : failure === 'download'
-              ? 'The tone model could not be downloaded, so there is no score. Run the command again to retry.'
-              : `Want a score? Run the local command with --tone, a one-time ${MODEL_SIZE} download.`
-          : 'No score this year. There were no messages to read.',
+        // The score is not released, so a normal run has no text to rate.
+        coverage: !keepText && !failure ? 'Your personal score comes in a later version.'
+          : !messages ? 'No score this year. There were no messages to read.'
+            : failure === 'download' ? 'The tone model could not be downloaded, so there is no score. Run the command again to retry.'
+              : 'The tone model could not finish, so there is no score.',
       };
       if (!counts) return base;
       const { warm, neutral, curt, frustrated, aside, unsure } = counts;

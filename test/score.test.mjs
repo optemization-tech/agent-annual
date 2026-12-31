@@ -65,7 +65,7 @@ test('multilingual messages count without copying text', () => {
   assert.ok(!/borrador|草稿/.test(JSON.stringify(report)));
   assert.equal(report.habits.busiestMonth, 'March');
   assert.equal(report.habits.hours[15], 12);
-  assert.match(report.judgment.coverage, /^Want a score\? Run the local command with --tone, .*135 MB/u);
+  assert.equal(report.judgment.coverage, 'Your personal score comes in a later version.');
 });
 
 test('quoted, ambiguous, urgent and adversarial history cannot supply a verdict', () => {

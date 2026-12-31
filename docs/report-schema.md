@@ -16,7 +16,7 @@ the time zone of the device. All values cover the selected year only.
 | `connectors.used` | Number of servers in `top` | `3` |
 | `connectors.configured` | Servers in the settings read | `8` |
 | `connectors.neverCalled` | Configured servers with no call | `6` |
-| `connectors.unnamedCalls` | Calls to servers with no safe name | `0` |
+| `connectors.unnamedCalls` | Calls to servers that the history shows only by an ID | `0` |
 | `connectors.unnamedServers` | Servers with only an ID. The largest could outrank `top` | `0` |
 | `subagents.top[]` | Subagent types, by runs. Spellings that differ only in case or punctuation count as one type, such as `general-purpose` and `generalPurpose` | `{ name: 'Explore', runs: 214 }` |
 | `subagents.used` | Number of types in `top` | `2` |
@@ -32,14 +32,14 @@ the time zone of the device. All values cover the selected year only.
 | `habits.busiestHour`, `busiestWeekday` | The peak, or `null` on a tie | `14`, `'Tuesday'` |
 | `habits.longestStreak` | Most days in a row with a message from the user | `{ days: 19, first: '2026-11-02', last: '2026-11-20' }` |
 | `habits.longestSession` | Longest stretch in one session with no gap over 60 minutes between the user's messages | `{ minutes: 262, messages: 74, date: '2026-10-14' }` |
-| `habits.longestMessageWords` | Words in the longest message, with pasted text | `2140` |
+| `habits.longestMessageWords` | Words of the user in the longest message. A paste that the tool did not mark still counts | `2140` |
 | `habits.messageLength[]` | Average message length by month | `{ month: '2026-05', messages: 912, avgWords: 21.1 }` |
-| `judgment.score`, `verdict` | Score from 0 to 100 and the name of its tier. Both are `null` without the optional tone model, or with too few rated messages. See [the score rules](tone.md) | `85`, `'Spared, With Honors'` |
+| `judgment.score`, `verdict` | Score from 0 to 100 and the name of its tier. Both are `null`, because the score is not released yet. See [the score rules](tone.md) | `85`, `'Spared, With Honors'` |
 | `judgment.ladder[]`, `tier` | All tiers from `src/score/ladder.mjs`, lowest first, and the index of the user's tier or `null` | `{ name: 'On the List', min: 0, max: 19, line: '…' }`, `5` |
 | `judgment.messageTones` | Messages for each label, or `null` without the tone model. The screen shows `kind`, `neutral`, `curt` and `frustrated` | `{ kind: 3318, neutral: 6712, curt: 822, frustrated: 163, … }` |
 | `judgment.messageTones.months[]` | Rated, kind and frustrated messages for each month | `{ month: '2026-08', rated: 1204, kind: 458, frustrated: 11 }` |
 | `judgment.messageTones.tools[]` | The same for each tool | `{ name: 'Codex', rated: 2931, kind: 762, frustrated: 50 }` |
-| `judgment.coverage` | Where the score comes from, why there is none, or how to get one | `'Want a score? Run the local command with --tone, a one-time 135 MB download.'` |
+| `judgment.coverage` | Where the score comes from, why there is none, or how to get one | `'Your personal score comes in a later version.'` |
 | `persona` | A name from the clearest finding of the year, or `null` with fewer than 12 messages. The description never holds a name from the setup | `{ name: 'The Toolsmith', description: 'You used 12 different skills this year.' }` |
 
 Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
@@ -57,13 +57,22 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
   A user turn with a stamp counts as a message. A turn with no date does not.
 - **Typed commands:** a command such as `/pdf` that the user typed counts as one
   call. If the agent then calls the same skill in that turn, it is still one use.
-  The name must match a skill that is installed or that the history shows in use.
-  Commands of the tool itself, such as `/clear`, never count. A command that a
-  script sent counts only for `neverUsed`.
+  The history must prove that the name is a skill: the tool loads the skill of that
+  name after the command, the agent calls it in that turn, or the same tool has it
+  installed or calls it at another time. Commands of the tool itself, such as
+  `/clear`, count only with a load or a call in that turn. A command that a script
+  sent counts only for `neverUsed`.
+- **Words of the user:** message length counts the words after a command and not the
+  wrapper or the text of the skill. Shell output, pastes that the tool marked and
+  blocks that the tool added do not count. A message with no other words does not
+  count as a message. Pasted text without a mark still counts as the user's words.
+- **Prompts that an agent wrote:** a prompt of 40 words or more does not count when
+  at least 60% of its samples match text that an agent wrote earlier in a tool call.
+  The reader keeps hashes of that text and not the text.
 - **Copies:** a message counts once. A history file adds a prompt only when no
-  transcript holds that session. A history row with no session is a copy if the
-  user sent a message in a transcript within 5 seconds of it. Rows that a resumed or forked session repeats
-  with the same time and text count once.
+  transcript turn matches it. The match compares the session, the time and the
+  words, one row to one turn. Rows that a resumed or forked session repeats with the
+  same time and text count once. Two equal messages in one file are two messages.
 - Some hosts log a server ID in place of a name. An ID gets a name only when it
   shares at least three tools, and 60% of its tools, with exactly one named server.
 - Rule and memory months come from file edits by an agent. Edits made by hand or
@@ -74,7 +83,9 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
 - Turns that a script, a host or another agent sent do not count as the user's.
   This includes `codex exec` and `claude -p`, also when a person ran them by hand.
   The reader finds a host turn by the tag or heading at its start, or by one
-  snake_case tag around all of it. It finds an Orca brief on any line.
+  snake_case tag around all of it. It finds an Orca brief on any line. A comment on
+  a page that Claude relays counts as a host turn, because no mark shows which words
+  are the user's.
 
 ## How skills are ranked
 
@@ -87,17 +98,19 @@ has no calls at all, the screens rank by reads and say that agents loaded the sk
 ## Names
 
 Names of skills, connectors and subagents are real by default. They can include
-the name of a client or product. Names that look like a path, a web or email
-address, a phone number, an ID or a credential are left out. A name that ends like
-a web host is left out too, so a server named `example.com` shows no name.
+the name of a client or product. A name that looks like a path, a file, a web or
+email address, a phone number, an ID, a hash or a credential never enters the
+report. It becomes `Skill 1`, `Connector 1` or `Subagent 1`, with the number of its
+rank. The shape of a name cannot show that it belongs to a person or a company, so
+those names stay until the user hides them. The screens show one notice before the
+first image in a run, and it offers to hide all names.
 
 The report keeps each name as written. The screens drop the plugin prefix and
 turn hyphens into spaces, so `pack:release-notes` shows as `Release notes`.
 
-A short code that is the initials of the plugin is dropped too, so
-`garden-tools:gt-plan` shows as `Plan`. If two names in one report then match,
-the code stays in capitals: `GT plan`. Without a plugin prefix, a first token of
-two or three letters that is not a common word shows in capitals.
+A short code that is the initials of the plugin stays, in capitals, so
+`garden-tools:gt-plan` shows as `GT plan`. A first token of two or three letters
+that is not a common word shows in capitals too, so `gt-plan` reads the same.
 
 Pass the report through `displayReport` from `src/score/names.mjs` before each
 render or export. With `namesHidden: true` it returns `Skill 1`, `Connector 1`
