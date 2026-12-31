@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { serve } from '../bin/agent-annual.mjs';
 import { collect } from '../src/import/index.mjs';
@@ -53,4 +54,20 @@ test('serves only allowlisted assets behind the loopback token', async () => {
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('the README installs this version, and the release notes describe it', async () => {
+  const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const { version } = JSON.parse(await read('package.json'));
+  const lock = JSON.parse(await read('package-lock.json'));
+  assert.deepEqual([lock.version, lock.packages[''].version], [version, version]);
+  const readme = await read('README.md');
+  const links = [...readme.matchAll(/releases\/(?:download|tag)\/(\S+?)(?=[\s)])/g)].map(match => match[1]);
+  assert.deepEqual(new Set(links), new Set([`v${version}/agent-annual-${version}.tgz`, `v${version}`]));
+  assert.equal(links.length, 5);
+  const command = readme.match(/^npx .*--tone.*$/m)?.[0] ?? '';
+  assert.match(command, new RegExp(`v${version.replaceAll('.', '\\.')}/`));
+  const notes = await read('docs/release-notes.md');
+  assert.equal(notes.match(/^## (\S+)/m)?.[1], version);
+  assert.match(notes, /`--tone`/);
 });

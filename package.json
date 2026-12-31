@@ -1,6 +1,6 @@
 {
   "name": "agent-annual",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A private, local year recap for coding agents",
   "license": "MIT",
   "type": "module",

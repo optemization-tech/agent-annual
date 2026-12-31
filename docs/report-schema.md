@@ -8,7 +8,7 @@ the time zone of the device. All values cover the selected year only.
 | --- | --- | --- |
 | `schemaVersion` | Version of this shape | `2` |
 | `namesHidden` | The UI sets this to hide names | `false` |
-| `skills.top[]` | Every skill used. Skills that were called come first, by calls. Skills that agents only read come after, by reads. `pdf` and `pack:pdf` count as one skill. `inferred` is the part of `count` that comes from file reads. `first` and `last` are the months of the calls, or of the reads if there was no call | `{ name: 'pdf', count: 12, inferred: 2, first: '2026-08', last: '2026-10' }` |
+| `skills.top[]` | Every skill used. Skills that were called or typed come first, by calls. Skills that were only read come after, by reads. `pdf` and `pack:pdf` count as one skill. `inferred` is the part of `count` that comes from file reads. `first` and `last` are the months of the calls, or of the reads if there was no call | `{ name: 'pdf', count: 12, inferred: 2, first: '2026-08', last: '2026-10' }` |
 | `skills.used` | Number of skills in `top` | `3` |
 | `skills.installed` | Installed skills. One name in two tools counts once | `38` |
 | `skills.neverUsed` | Installed skills with no call, file read or typed command | `35` |
@@ -54,7 +54,15 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
   session headers.
 - **Cursor:** tool calls have no date. They use the time stamp of the user turn
   before them. Calls with no earlier stamp are left out. Skills count as in Codex.
-- Typed commands such as `/pdf` count only for `neverUsed`, not in `top`.
+  A user turn with a stamp counts as a message. A turn with no date does not.
+- **Typed commands:** a command such as `/pdf` that the user typed counts as one
+  call. If the agent then calls the same skill in that turn, it is still one use.
+  The name must match a skill that is installed or that the history shows in use.
+  Commands of the tool itself, such as `/clear`, never count. A command that a
+  script sent counts only for `neverUsed`.
+- **Copies:** a message counts once. A history file adds a prompt only when no
+  transcript holds that session. Rows that a resumed or forked session repeats
+  with the same time and text count once.
 - Some hosts log a server ID in place of a name. An ID gets a name only when it
   shares at least three tools, and 60% of its tools, with exactly one named server.
 - Rule and memory months come from file edits by an agent. Edits made by hand or
@@ -64,20 +72,23 @@ Version 2 removes `topSkills` and `agentMessages`. `sources[].first` and
   `installed` leaves out plugins, linked folders and `~/.agents`.
 - Turns that a script, a host or another agent sent do not count as the user's.
   This includes `codex exec` and `claude -p`, also when a person ran them by hand.
+  The reader finds a host turn by the tag or heading at its start, or by one
+  snake_case tag around all of it. It finds an Orca brief on any line.
 
 ## How skills are ranked
 
-A call is a choice, but a file read is an agent loading a skill. The screens rank
-skills by calls, `count` minus `inferred`. A skill with only reads never gets a
-card, a tile or a place in the ranking. One line in the pack says how many reads
-were left out. If a history has no calls at all, the screens rank by reads and
-say that agents loaded the skills.
+A call or a typed command is a choice. A file read only loads a skill, and the
+history does not show who asked for it. The screens rank skills by calls, `count`
+minus `inferred`. A skill with only reads never gets a card, a tile or a place in
+the ranking. One line in the pack says how many reads were left out. If a history
+has no calls at all, the screens rank by reads and say that agents loaded the skills.
 
 ## Names
 
 Names of skills, connectors and subagents are real by default. They can include
-the name of a client or product. Names that look like a path, an address, an ID
-or a credential are left out.
+the name of a client or product. Names that look like a path, a web or email
+address, a phone number, an ID or a credential are left out. A name that ends like
+a web host is left out too, so a server named `example.com` shows no name.
 
 The report keeps each name as written. The screens drop the plugin prefix and
 turn hyphens into spaces, so `pack:release-notes` shows as `Release notes`.

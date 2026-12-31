@@ -17,7 +17,7 @@ The first run downloads the package and its dependencies.
 **Make your own recap**
 
 ```sh
-npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz -- agent-annual --year 2026 --no-open
+npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz -- agent-annual --year 2026 --no-open
 ```
 
 The command asks before reading your local history. When the recap is ready,
@@ -26,11 +26,11 @@ open the loopback URL printed in your terminal. Press Ctrl+C to close it.
 **Try a fictional demo**
 
 ```sh
-npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz -- agent-annual --demo --year 2026 --no-open
+npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz -- agent-annual --demo --year 2026 --no-open
 ```
 
 The demo uses sample data. Both commands use the
-[Agent Annual v0.1.0 release](https://github.com/optemization-tech/agent-annual/releases/tag/v0.1.0).
+[Agent Annual v0.2.0 release](https://github.com/optemization-tech/agent-annual/releases/tag/v0.2.0).
 The `npx --yes` flag accepts the package download. Agent Annual asks separately
 before reading history.
 
@@ -45,10 +45,18 @@ the model, the recap shows every verdict and no personal score.
 | Model | [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small), 8-bit, MIT license |
 | Download | 135 MB, one time, pinned by commit and SHA-256 |
 | Saved in | `~/.cache/agent-annual` (delete this folder to remove it) |
+| Memory | Up to about 1.4 GB while it reads your messages, and about 1 GB until you close the recap |
 | Network | The model download only. Your messages never leave your computer. |
 
 Add `--tone` to approve the download in the command, or `--no-tone` to skip the
-score. See [how the score works](docs/tone.md).
+score:
+
+```sh
+npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz -- agent-annual --year 2026 --tone --no-open
+```
+
+See [how the score works](docs/tone.md) and
+[what changed in this version](docs/release-notes.md).
 
 Use `--year` to select an edition. Repeat `--root /absolute/path/.codex` to limit
 the scan. The reader uses history available on this device. Short or missing
@@ -60,7 +68,7 @@ into the skills directory for your agent. The skill needs an installed
 single invocation. To install it for the skill, run:
 
 ```sh
-npm install --global https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz
+npm install --global https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz
 ```
 
 ## Build from source
