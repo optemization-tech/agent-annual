@@ -29,7 +29,8 @@ test('reads all sources and emits only aggregate facts', async () => {
   const history = { display: privateValue, timestamp: Date.parse(at), sessionId: 'claude' };
   const claude = { type: 'user', timestamp: at, sessionId: 'claude',
     uuid: 'message', message: { role: 'user', content: privateValue } };
-  const cursor = { role: 'user', timestamp: at, content: [{ type: 'text', text: '/pdf sample' }] };
+  const cursor = { role: 'user', timestamp: at, content: [{ type: 'text', text: 'Read the sample' }] };
+  const server = 'fictional-server';
   const codex = { timestamp: at, type: 'response_item',
     payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hello 🙂' }] } };
   const archive = file('.codex/archived_sessions/sample.jsonl', [codex]);
@@ -41,19 +42,19 @@ test('reads all sources and emits only aggregate facts', async () => {
     file('.claude/projects/demo/subagents/agent-123.jsonl', [claude]),
     file('.cursor/projects/demo/agent-transcripts/chat.jsonl', [cursor]),
     archive, archive,
-    file(`.cursor/skills/${privateValue}/SKILL.md`, []),
-    file('.claude/settings.json', [{ mcpServers: { [privateValue]: {} }, hooks: {} }]),
-    file('.codex/config.toml', [`[mcp_servers."${privateValue}"]`]),
+    file('.cursor/skills/pdf/SKILL.md', [privateValue]),
+    file('.claude/settings.json', [{ mcpServers: { [server]: { env: { KEY: privateValue }, command: privateValue } }, hooks: {} }]),
+    file('.codex/config.toml', [`[mcp_servers."${server}"]`, `token = "${privateValue}"`]),
   ], { year, onMessage: message => messages.push(message) });
   assert.equal(messages.length, 3);
   assert.equal(messages[2].text, 'Hello 🙂');
   assert.deepEqual(facts.sources.map(source => [source.name, source.sessions, source.messages]), [
     ['Claude Code', 1, 1], ['Codex', 1, 1], ['Cursor', 1, 1],
   ]);
-  assert.deepEqual(facts.topSkills, [{ name: 'pdf', count: 1 }]);
+  assert.deepEqual(facts.skills, { top: [], used: 0, installed: 1, neverUsed: null });
   assert.equal(facts.setup.skills, 1);
-  assert.equal(facts.setup.connectors, 2);
-  assert.equal(facts.agentMessages, 1);
+  assert.equal(facts.setup.connectors, 1);
+  assert.equal(facts.schemaVersion, 2);
   assert.ok(facts.warnings.some(warning => warning.includes('malformed')));
   assert.ok(facts.warnings.some(warning => warning.includes('valid dates')));
   assert.ok(!JSON.stringify(facts).includes(privateValue));
@@ -73,8 +74,8 @@ test('reads a compressed Codex archive and recognizes paired and delegated turns
     const facts = await collect([file('.codex/archived_sessions/chat.jsonl.zst', compressed),
       file('.codex/archived_sessions/broken.jsonl.zst', encoder.encode(privateValue))],
     { year, onMessage: message => messages.push(message) });
-    assert.deepEqual(messages, [{ text: 'Brief', at, source: 'Codex', author: 'agent' }]);
-    assert.equal(facts.agentMessages, 1);
+    assert.deepEqual(messages.map(({ session, ...message }) => message),
+      [{ text: 'Brief', at, source: 'Codex', author: 'agent' }]);
     assert.ok(facts.warnings.includes('Codex: could not read an input file.'));
   });
 
@@ -129,7 +130,7 @@ test('Cursor nested messages need trustworthy per-message dates', async () => {
   const callbacks = [];
   const mixed = await collect([archive], { year, onMessage: item => callbacks.push(item) });
   assert.equal(mixed.sources[0].messages, 1);
-  assert.equal(mixed.sources[0].first, at);
+  assert.match(mixed.sources[0].first, /^2026-0[12]-\d\d$/);
   assert.equal(callbacks.length, 1);
   assert.equal(callbacks[0].author, 'human');
   assert.ok(mixed.warnings.includes(cursorMissingDates));
@@ -146,4 +147,17 @@ test('Cursor nested messages need trustworthy per-message dates', async () => {
   assert.deepEqual(empty.sources, []);
   assert.equal(empty.setup.skills, null);
   assert.deepEqual(empty.warnings, []);
+});
+
+test('unmarked user turns use inferred attribution while known automation is excluded', async () => {
+  const callbacks = [];
+  const rows = [
+    { role: 'user', timestamp: at, content: 'Please process the batch.' },
+    { role: 'user', timestamp: at, content: 'Please process job two.', author: 'agent' },
+    { role: 'user', timestamp: at, content: 'Please process job three.', isSynthetic: true },
+    { role: 'user', timestamp: at, content: 'You are working inside Orca. Please process job four.' },
+  ];
+  await collect([file('.cursor/projects/demo/agent-transcripts/chat.jsonl', rows)],
+    { year, onMessage: ({ author }) => callbacks.push(author) });
+  assert.deepEqual(callbacks, ['human', 'agent', 'unknown', 'unknown']);
 });

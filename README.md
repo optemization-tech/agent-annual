@@ -17,7 +17,7 @@ The first run downloads the package and its dependencies.
 **Make your own recap**
 
 ```sh
-npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz -- agent-annual --year 2026 --no-open
+npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz -- agent-annual --year 2026 --no-open
 ```
 
 The command asks before reading your local history. When the recap is ready,
@@ -26,13 +26,15 @@ open the loopback URL printed in your terminal. Press Ctrl+C to close it.
 **Try a fictional demo**
 
 ```sh
-npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz -- agent-annual --demo --year 2026 --no-open
+npx --yes --package=https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz -- agent-annual --demo --year 2026 --no-open
 ```
 
 The demo uses sample data. Both commands use the
-[Agent Annual v0.1.0 release](https://github.com/optemization-tech/agent-annual/releases/tag/v0.1.0).
+[Agent Annual v0.2.0 release](https://github.com/optemization-tech/agent-annual/releases/tag/v0.2.0).
 The `npx --yes` flag accepts the package download. Agent Annual asks separately
 before reading history.
+
+See [what changed in this version](docs/release-notes.md).
 
 Use `--year` to select an edition. Repeat `--root /absolute/path/.codex` to limit
 the scan. The reader uses history available on this device. Short or missing
@@ -44,7 +46,7 @@ into the skills directory for your agent. The skill needs an installed
 single invocation. To install it for the skill, run:
 
 ```sh
-npm install --global https://github.com/optemization-tech/agent-annual/releases/download/v0.1.0/agent-annual-0.1.0.tgz
+npm install --global https://github.com/optemization-tech/agent-annual/releases/download/v0.2.0/agent-annual-0.2.0.tgz
 ```
 
 ## Build from source
@@ -63,15 +65,27 @@ each agent folder through **Add folder**. Keep the original folder names
 the local command.
 
 The reader works offline after the page and its assets load. The recap uses
-the actual dates in the selected calendar year, in UTC. If the date range
+the actual dates in the selected calendar year, in your local time zone. If the date range
 spans 31 calendar days or less, confirm that it is your complete history since
 you started or add another source. Cursor messages without reliable dates
-stay out of annual counts and scoring.
+stay out of annual counts.
 
 History text is processed in memory. The local reader has no uploads,
 analytics, or remote assets. Saved images show the visible recap, which uses
-aggregate facts and fixed observation text. Image copy requires browser
-clipboard support. PNG downloads and wallpaper are available from the recap.
+aggregate facts and the names of your skills,
+connectors, and subagents. See the [report schema](docs/report-schema.md). Image
+copy requires browser clipboard support. PNG downloads and wallpaper are
+available from the recap.
+
+### Anonymize names
+
+Real names of skills, connectors, and subagents show by default. They can reveal
+a tool or a client. A notice says so before your first image in each run, and it
+offers to hide them. Turn on **Anonymize names**, next to the image buttons, to
+show `Skill 1`, `Connector 1`, and `Subagent 1` in their place. The setting
+applies to every screen and every image, wallpaper, and shared number. Your
+browser remembers it when you reload the page. Each run of the terminal command
+opens a new local address, so check the switch again after you start a new run.
 
 Run `npm test` to check synthetic histories. Use `npm pack` to build a local
 tarball for installation and testing.

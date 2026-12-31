@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { collect } from '../src/import/index.mjs';
 import { walk } from '../src/import/node.mjs';
 import { createScorer } from '../src/score/index.mjs';
+import { MODEL, downloadModel, hasModel, loadClassifier, modelDirectory } from '../src/tone/model.mjs';
 
 const directory = new URL('../dist/', import.meta.url);
 
@@ -74,6 +75,89 @@ export async function serve(payload) {
   return { url: `http://${host}${tokenPath}`, server };
 }
 
+const megabytes = (bytes) => `${Math.round(bytes / 1e6)} MB`;
+
+async function confirm(question) {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return /^y(?:es)?$/i.test((await terminal.question(question)).trim());
+  } finally {
+    terminal.close();
+  }
+}
+
+function progress(label) {
+  let shown = -1;
+  return (done, total) => {
+    const percent = Math.floor(100 * done / total);
+    if (percent === shown || (!process.stdout.isTTY && percent % 25)) return;
+    shown = percent;
+    process.stdout.write(process.stdout.isTTY ? `\r${label} ${percent}%${percent === 100 ? '\n' : ''}` : `${label} ${percent}%\n`);
+  };
+}
+
+// The model can read calm criticism as frustration, so the score is not
+// released. Only the undocumented --experimental-tone turns it on.
+export function wantsTone(values, log = console.log) {
+  if (values['experimental-tone']) return true;
+  if (values.tone) log('The Judgment Day score is not released yet. Your recap will show the verdicts without a score.');
+  return false;
+}
+
+// The score needs a model on this computer, and the user approves that
+// download on its own. Approval to read history is not enough.
+export async function prepareTone({ choice, interactive, ask = confirm, log = console.log,
+  installed = hasModel, download = downloadModel, onFail = () => {} }) {
+  if (choice === false) return false;
+  if (await installed()) return true;
+  log([
+    'Judgment Day can score how you talk to your agents. This needs a small model on this computer.',
+    `  Model:   ${MODEL.name}, ${MODEL.license} license`,
+    `  Source:  https://${MODEL.source}`,
+    `  Size:    ${megabytes(MODEL.bytes)}, saved in ${modelDirectory()}`,
+    'Your messages stay on this computer. The download sends no history.',
+  ].join('\n'));
+  if (choice !== true) {
+    if (!interactive) {
+      log('Skipped. The download needs your approval. Your recap will show the verdicts without a score.');
+      return false;
+    }
+    if (!await ask('Download the model? [y/N] ')) {
+      log('Skipped. Your recap will show the verdicts without a score.');
+      return false;
+    }
+  }
+  try {
+    await download({ onProgress: progress('Downloading the tone model') });
+    return true;
+  } catch (error) {
+    onFail();
+    log(`${error.message} Your recap will show the verdicts without a score.`);
+    return false;
+  }
+}
+
+export async function rateTone(scorer, { load = loadClassifier, log = console.log } = {}) {
+  let classifier;
+  try {
+    classifier = await load();
+    log('Rating your messages on this computer. A large history can take several minutes.');
+    await scorer.rate(classifier, progress('Rating messages'));
+  } catch {
+    // Error details could quote a message, so never print them.
+    scorer.failTone('model');
+    log('The tone model could not finish. Your recap will show the verdicts without a score.');
+  } finally {
+    try { await classifier?.close(); } catch {}
+  }
+}
+
+export function skipWarning({ path, reason }) {
+  const parts = path.replaceAll('\\', '/').split('/');
+  const tool = parts.includes('.claude') ? 'Claude Code' : parts.includes('.codex') ? 'Codex' : parts.includes('.cursor') ? 'Cursor' : 'Agent history';
+  return reason === 'link' ? `${tool}: the history folder is a link, so it was not read.` : `${tool}: could not open a folder.`;
+}
+
 async function run() {
   const { values } = parseArgs({
     options: {
@@ -82,6 +166,9 @@ async function run() {
       demo: { type: 'boolean' },
       yes: { type: 'boolean' },
       'no-open': { type: 'boolean' },
+      tone: { type: 'boolean' },
+      'no-tone': { type: 'boolean' },
+      'experimental-tone': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -92,25 +179,31 @@ async function run() {
   const currentYear = new Date().getFullYear();
   const year = values.year === undefined ? currentYear : Number(values.year);
   if (!Number.isInteger(year) || year < 2000 || year > currentYear) throw new Error('Choose a valid calendar year.');
+  const rated = wantsTone(values);
   let payload = { demo: true, year };
   if (!values.demo) {
     const roots = values.root ?? ['.claude', '.codex', '.cursor'].map(name => join(homedir(), name));
     if (roots.some(root => !isAbsolute(root))) throw new Error('Use absolute paths for --root.');
     if (!values.yes) {
       if (!process.stdin.isTTY) throw new Error('Use --yes to authorize local history reads, or use --demo.');
-      const terminal = createInterface({ input: process.stdin, output: process.stdout });
-      try {
-        const answer = await terminal.question(
-          `Read local Agent Annual history for ${year} and open a private recap? [y/N] `
-        );
-        if (!/^y(?:es)?$/i.test(answer.trim())) return;
-      } finally {
-        terminal.close();
-      }
+      if (!await confirm(`Read local Agent Annual history for ${year} and open a private recap? [y/N] `)) return;
     }
+    let toneDownloadFailed = false;
+    const skipped = [];
+    // Without the flag, a model from an earlier run must have no effect.
+    const tone = rated && await prepareTone({
+      choice: true,
+      onFail: () => { toneDownloadFailed = true; },
+    });
     console.log('Reading local history. Message text stays on this device.');
-    const scorer = createScorer();
-    const facts = await collect(walk(roots), { year, onMessage: scorer.onMessage });
+    const scorer = createScorer({ keepText: tone });
+    if (toneDownloadFailed) scorer.failTone('download');
+    const facts = await collect(walk(roots, { onSkip: skip => skipped.push(skip) }), { year, onMessage: scorer.onMessage });
+    for (const warning of new Set(skipped.map(skipWarning))) {
+      if (!facts.warnings.includes(warning)) facts.warnings.push(warning);
+      console.log(warning);
+    }
+    if (tone) await rateTone(scorer);
     payload = { report: scorer.finish(facts), diagnostics: facts.warnings };
   }
 

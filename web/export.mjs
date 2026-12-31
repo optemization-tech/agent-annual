@@ -1,12 +1,22 @@
 import html2canvas from 'html2canvas';
 
 async function capture(screen) {
+  const phone = innerWidth <= 850;
+  // From a desktop, the Annual always exports as one landscape card for posts.
+  // The window size here sets the media queries and vw units of the copy.
+  const card = !phone && screen.classList.contains('aa-share-card');
+  const longest = Math.max(screen.offsetWidth, screen.offsetHeight);
   return html2canvas(screen, {
     backgroundColor: '#19191e',
     logging: false,
     allowTaint: false,
     useCORS: false,
-    scale: Math.min(2, 3200 / Math.max(screen.offsetWidth, screen.offsetHeight)),
+    ...(card ? { windowWidth: 1280, windowHeight: 800 } : {}),
+    onclone: (document, screenClone) => {
+      screenClone.classList.add('aa-export');
+      if (card) screenClone.classList.add('aa-landscape');
+    },
+    scale: card ? 2 : phone ? Math.min(3, 3240 / longest) : Math.min(2, 3200 / longest),
   });
 }
 

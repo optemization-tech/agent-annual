@@ -1,6 +1,8 @@
+import { demoForYear } from './demo-data.mjs';
 import { collect, cursorMissingDates } from '../src/import/index.mjs';
 import { createScorer } from '../src/score/index.mjs';
 import { classify } from '../src/import/paths.mjs';
+import { toolYear } from './findings.mjs';
 import { render } from './story.mjs';
 import { openLearning } from './learn.mjs';
 import { createServices } from './services.mjs';
@@ -16,36 +18,18 @@ export function coverage(facts) {
   return days <= 31 ? 'confirm' : 'ready';
 }
 
+// The note about Cursor is a banner only when the Setup screen shows Cursor.
+// The import notes hold it in each case.
+export function importNotes(report, diagnostics) {
+  const shown = toolYear(report.sources, report.year).rows.some(({ name }) => name === 'Cursor');
+  return { banner: shown && diagnostics.includes(cursorMissingDates) ? cursorMissingDates : undefined, notes: diagnostics };
+}
+
 export async function* browserFiles(files) {
   for (const file of files) {
     const path = file.webkitRelativePath;
     if (path && classify(path)) yield { path, stream: () => file.stream() };
   }
-}
-
-async function* sample(year) {
-  const encoder = new TextEncoder();
-  const examples = [
-    'Could you please outline three ways to organize this workshop?',
-    'Thanks for the plan. Please turn the first idea into a checklist.',
-    'Start with a draft and wait for my approval before changing the schedule.',
-    'Take your time. Please review the order of the activities.',
-    'Thanks. Please make the instructions more specific.',
-    'That did not work. Please move the break to the afternoon.',
-  ];
-  for (const [index, [path, role]] of [
-    ['.claude/history.jsonl', 'history'],
-    ['.cursor/projects/demo/agent-transcripts/fictional.jsonl', 'cursor'],
-  ].entries()) {
-    const records = examples.map((text, i) => {
-      const at = new Date(Date.UTC(year, i * 2, 3, 12 + index)).toISOString();
-      return JSON.stringify(role === 'history'
-        ? { display: text, timestamp: at, sessionId: `sample-${i}` }
-        : { role: 'user', content: text, timestamp: at, sessionId: `fictional-${i}` });
-    });
-    yield { path, stream: () => new Blob([encoder.encode(records.join('\n'))]).stream() };
-  }
-  yield { path: '.claude/skills/pdf/SKILL.md', stream: () => new Blob([]).stream() };
 }
 
 async function analyze(files, year) {
@@ -73,33 +57,13 @@ export function start() {
   let year = currentYear;
 
   function finish(report, isDemo = false, diagnostics = []) {
-    const story = element('div');
-    const footer = element('footer');
-    footer.className = 'entry-footer';
-    const status = element('span');
-    status.setAttribute('role', 'status');
-    const wallpaper = button('Download wallpaper', async () => {
-      wallpaper.disabled = true;
-      try {
-        await downloadWallpaper(story.querySelector('.aa-screen'));
-      } catch {
-        status.textContent = 'Could not save the wallpaper.';
-      } finally {
-        wallpaper.disabled = false;
-      }
-    });
-    footer.append(wallpaper, status);
-    const otherDiagnostics = diagnostics.filter(diagnostic => diagnostic !== cursorMissingDates);
-    if (otherDiagnostics.length) {
-      const details = element('details');
-      const list = element('ul');
-      for (const diagnostic of otherDiagnostics) list.append(element('li', diagnostic));
-      details.append(element('summary', 'History coverage and import notes'), list);
-      footer.append(details);
-    }
-    if (isDemo) footer.prepend(element('span', 'Sample Annual'));
+    const { banner, notes } = importNotes(report, diagnostics);
     const actions = {
       download: downloadImage,
+      wallpaper: downloadWallpaper,
+      sample: isDemo,
+      coverageNote: banner,
+      ...(notes.length ? { showImportNotes: () => openImportNotes(notes) } : {}),
       restart: () => {
         inputs.length = 0;
         show();
@@ -108,15 +72,26 @@ export function start() {
     };
     if (globalThis.ClipboardItem && navigator.clipboard?.write) actions.copy = copyImage;
     actions.learn = () => openLearning(report);
-    root.replaceChildren(story, footer);
-    if (diagnostics.includes(cursorMissingDates)) {
-      const note = element('p', cursorMissingDates);
-      note.className = 'entry-coverage';
-      note.setAttribute('role', 'status');
-      root.prepend(note);
-    }
-    render(story, report, actions);
-    story.querySelector('h1')?.focus();
+    render(root, report, actions);
+    root.querySelector('h1')?.focus();
+  }
+
+  function openImportNotes(notes) {
+    const opener = document.activeElement;
+    const dialog = element('dialog');
+    dialog.className = 'entry-import-notes';
+    dialog.setAttribute('aria-label', 'History coverage and import notes');
+    const list = element('ul');
+    for (const note of notes) list.append(element('li', note));
+    const close = button('Close', () => dialog.close());
+    close.autofocus = true;
+    dialog.append(element('h2', 'History coverage and import notes'), list, close);
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      opener?.focus();
+    }, { once: true });
+    dialog.showModal();
   }
 
   function review({ report, diagnostics = [] }, panel, notice) {
@@ -151,7 +126,7 @@ export function start() {
     const privacy = element('p', 'History stays on this device. Choose your agent folders to make your Annual.');
     privacy.className = 'entry-muted';
     panel.append(privacy);
-    const yearLabel = element('label', 'Calendar year (UTC)');
+    const yearLabel = element('label', 'Calendar year');
     const yearInput = element('input');
     yearInput.type = 'number';
     yearInput.min = '2000';
@@ -192,10 +167,10 @@ export function start() {
       load.disabled = !inputs.length;
     });
     if ('webkitdirectory' in picker) controls.append(button('Add folder', () => picker.click()), load);
-    controls.append(button('Try a sample', async () => {
+    controls.append(button('Try a sample', () => {
       if (!yearInput.reportValidity()) return;
       year = Number(yearInput.value);
-      finish((await analyze(sample(year), year)).report, true);
+      finish(demoForYear(year), true);
     }));
     panel.append(picker, controls, picked, notice,
       element('p', 'If your browser hides agent folders, use the local command from the Agent Annual skill.'));
@@ -206,7 +181,7 @@ export function start() {
   const local = document.querySelector('#local-annual');
   const initial = local ? JSON.parse(local.textContent) : null;
   if (initial?.demo) {
-    analyze(sample(initial.year), initial.year).then(({ report }) => finish(report, true));
+    finish(demoForYear(initial.year), true);
   } else {
     if (initial?.report) year = initial.report.year;
     show(initial);

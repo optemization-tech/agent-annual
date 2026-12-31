@@ -1,3 +1,5 @@
+import { displayReport } from '../src/score/names.mjs';
+
 const skills = new Set([
   'imagegen', 'openai-docs', 'skill-creator', 'skill-installer', 'pdf',
   'spreadsheet', 'doc', 'playwright',
@@ -11,10 +13,12 @@ export const cards = Object.freeze({
 const integer = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const only = (value, keys) => object(value) && Object.keys(value).every((key) => keys.includes(key));
-const base = (value) => value.version === 1 && integer(value.year, 2000, new Date().getUTCFullYear());
+const COMPARISON_VERSION = 2; // Version 2 separates tone-model bands from old courtesy-word bands.
+const PUBLICATION_VERSION = 1;
+const base = (value, version) => value.version === version && integer(value.year, 2000, new Date().getUTCFullYear());
 
 export function validComparison(value) {
-  return only(value, ['version', 'year', 'messages', 'scoreBand', 'skillIds']) && base(value)
+  return only(value, ['version', 'year', 'messages', 'scoreBand', 'skillIds']) && base(value, COMPARISON_VERSION)
     && integer(value.messages, 1, 10_000_000)
     && (value.scoreBand === null || integer(value.scoreBand, 0, 4))
     && Array.isArray(value.skillIds) && value.skillIds.length <= skills.size
@@ -23,7 +27,7 @@ export function validComparison(value) {
 }
 
 export function validPublication(value) {
-  return only(value, ['version', 'year', 'name', 'handle', 'cards']) && base(value)
+  return only(value, ['version', 'year', 'name', 'handle', 'cards']) && base(value, PUBLICATION_VERSION)
     && typeof value.name === 'string' && /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .'’_-]{0,39}$/u.test(value.name)
     && (value.handle === undefined || (typeof value.handle === 'string' && /^[A-Za-z0-9_]{1,15}$/u.test(value.handle)))
     && only(value.cards, Object.keys(cards)) && Object.keys(value.cards).length > 0
@@ -33,11 +37,11 @@ export function validPublication(value) {
 export function comparisonPayload(report) {
   const score = report.judgment?.score;
   return {
-    version: 1,
+    version: COMPARISON_VERSION,
     year: report.year,
     messages: report.habits?.messages,
     scoreBand: integer(score, 0, 100) ? Math.min(4, Math.floor(score / 20)) : null,
-    skillIds: [...new Set((report.topSkills ?? []).map(({ name }) => name).filter((id) => skills.has(id)))].sort(),
+    skillIds: [...new Set((displayReport(report).skills?.top ?? []).map(({ name }) => name).filter((id) => skills.has(id)))].sort(),
   };
 }
 
@@ -155,13 +159,16 @@ export function createServices(report) {
     return {};
   }
   const callbacks = {};
-  const comparison = comparisonPayload(report);
-  if (settings.dataset.compare === 'on' && validComparison(comparison)) {
-    callbacks.compare = () => consent({
-      title: 'Add my numbers',
-      explanation: 'Send these numbers to contribute to a group comparison. Save your private removal link.',
-      endpoint, action: 'compare', fields: [], read: () => comparison, validate: validComparison,
-    });
+  if (settings.dataset.compare === 'on' && validComparison(comparisonPayload(report))) {
+    callbacks.compare = () => {
+      // Read the report now, because the user can hide names after it loads.
+      const comparison = comparisonPayload(report);
+      consent({
+        title: 'Add my numbers',
+        explanation: 'Send these numbers to contribute to a group comparison. Save your private removal link.',
+        endpoint, action: 'compare', fields: [], read: () => comparison, validate: validComparison,
+      });
+    };
   }
   const options = publicationOptions(report);
   if (settings.dataset.publish === 'on' && options.length) {
@@ -192,7 +199,7 @@ export function createServices(report) {
           return row;
         })],
         read: () => ({
-          version: 1, year: report.year, name: name.value.trim(),
+          version: PUBLICATION_VERSION, year: report.year, name: name.value.trim(),
           ...(handle.value.trim() ? { handle: handle.value.trim() } : {}),
           cards: Object.fromEntries(selection.filter(({ input }) => input.checked).map(({ id, value }) => [id, value])),
         }),

@@ -5,13 +5,15 @@
 <output>Running</output>
 <script type="module">
   import { render } from '../web/story.mjs';
+  import { demo, full } from '../web/demo-data.mjs';
+  import { helperName, readable } from '../web/findings.mjs';
 
   const report = {
     year: 2026,
     sources: [{ name: 'Claude Code', first: '2026-11-30', last: '2026-11-30', days: 1 }],
     judgment: {
       score: 100,
-      verdict: 'The robots saved you a seat up front.',
+      verdict: 'Spared, With Honors',
     },
   };
 
@@ -34,16 +36,107 @@
 
       root.querySelectorAll('.aa-chapter')[2].click();
       const copyTop = root.querySelector('.aa-hero-copy').getBoundingClientRect().top;
-      const artBottom = Math.max(...Array.from(root.querySelectorAll('.aa-block'),
-        block => block.getBoundingClientRect().bottom));
+      const object = root.querySelector('.aa-object');
+      await object.decode();
+      const artBottom = root.querySelector('.aa-art').getBoundingClientRect().bottom;
       if (copyTop < artBottom) {
         throw new Error('Hero art enters the verdict copy at ' + width + ' pixels.');
       }
       if (frame.contentDocument.documentElement.scrollWidth > frame.contentWindow.innerWidth) {
         throw new Error('The verdict causes horizontal overflow at ' + width + ' pixels.');
       }
+      render(root, {
+        ...report,
+        judgment: {
+          score: null, messageTones: { kind: 3, neutral: 3, curt: 0, frustrated: 0, rated: 6 },
+          coverage: 'No score this year. The tone model was sure about 6 of your 40 messages, and that is too few.',
+        },
+      });
+      root.querySelectorAll('.aa-chapter')[2].click();
+      for (const text of ['No verdict yet.', 'No score this year.', '6 of your 40 messages', 'On the List']) {
+        if (!root.textContent.includes(text)) throw new Error('Missing unrated evidence: ' + text);
+      }
+      if (root.querySelector('.aa-tones')) throw new Error('Six rated messages are too few for a tone tile.');
+      if (root.querySelector('.aa-ladder [aria-current]')) throw new Error('A ladder without a score has a marker.');
+      const chart = root.ownerDocument.createElement('div');
+      frame.contentDocument.body.append(chart);
+      render(chart, { ...report, habits: { messages: 6, hours: Array(24).fill(0).with(9, 6) } });
+      chart.querySelectorAll('.aa-chapter')[1].click();
+      const slider = chart.querySelector('[role="slider"]');
+      const Key = frame.contentWindow.KeyboardEvent;
+      slider.dispatchEvent(new Key('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      if (!slider.getAttribute('aria-valuetext').startsWith('10 AM')) throw new Error('Arrow keys do not move the chart.');
+      if (chart.querySelector('[aria-current="step"]').textContent !== 'The Habits') {
+        throw new Error('Arrow keys on a chart changed the chapter.');
+      }
     }
-    document.querySelector('output').textContent = 'PASS: sparse headline and long verdict at 1280px, 390px and 320px';
+    const act = () => {};
+    const actions = {
+      copy: act, download: act, wallpaper: act, learn: act, restart: act, showImportNotes: act,
+      coverageNote: 'Some Cursor messages have no date, so they are not counted.',
+    };
+    for (const [width, height] of [[1280, 700], [1280, 800], [1366, 768], [1440, 900], [1920, 1080]]) {
+      const frame = document.createElement('iframe');
+      frame.title = `${width} by ${height} window`;
+      frame.width = width;
+      frame.height = height;
+      const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+      frame.srcdoc = '<!doctype html><link rel="stylesheet" href="../web/story.css"><div id="app"></div>';
+      document.body.append(frame);
+      await loaded;
+      const page = frame.contentDocument;
+      for (const tools of [1, 2, 3]) {
+        const root = page.querySelector('#app');
+        render(root, { ...full, sources: full.sources.slice(0, tools) }, actions);
+        for (const index of [0, 1, 2, 3, 4]) {
+          root.querySelectorAll('.aa-chapter')[index].click();
+          const extra = page.documentElement.scrollHeight - height;
+          if (extra > 0) throw new Error(`Screen ${index + 1} with ${tools} tools is ${extra}px too tall at ${width}x${height}.`);
+        }
+      }
+      frame.remove();
+    }
+    const hidden = document.createElement('div');
+    render(hidden, { ...demo, namesHidden: true });
+    for (let index = 0; index < 5; index++) {
+      hidden.querySelectorAll('.aa-chapter')[index].click();
+      const html = hidden.innerHTML.replace(/data:image[^"]+/g, '');
+      for (const { name } of [...demo.skills.top, ...demo.connectors.top, ...demo.subagents.top]) {
+        if ([name, readable(name), helperName(name)].some(text => html.includes(`>${text}`) || html.includes(`"${text}"`))) throw new Error('A hidden name shows: ' + name);
+      }
+      if (/\bcues?\b/i.test(hidden.textContent)) throw new Error('A chapter says cue.');
+    }
+    for (const [choice, hides] of [['Continue', false], ['Anonymize names', true]]) {
+      localStorage.removeItem('agent-annual:anonymize-names');
+      const root = document.createElement('div');
+      document.body.append(root);
+      const saved = [];
+      const actions = { download: screen => { saved.push(screen); }, copy: screen => { saved.push(screen); } };
+      const report = { ...demo, namesHidden: false };
+      render(root, report, actions);
+      const press = name => [...root.querySelectorAll('button')].filter(({ textContent }) => textContent === name).at(-1).click();
+      press('Download image');
+      let notice = root.querySelector('dialog[open]');
+      if (saved.length || !/real names of your skills, connectors and subagents/.test(notice?.textContent)) throw new Error('The first image has no notice.');
+      notice.close();
+      await new Promise(resolve => setTimeout(resolve, 50));
+      press('Download image');
+      if (saved.length || !root.querySelector('dialog[open]')) throw new Error('Closing the notice is not a choice.');
+      press(choice);
+      if (saved.length !== 1 || saved[0] !== root.querySelector('.aa-screen')) throw new Error(choice + ' does not save the screen in view.');
+      if (report.namesHidden !== hides || saved[0].textContent.includes('Release notes') === hides) throw new Error(choice + ' shows the wrong names.');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      press('Copy as image');
+      if (saved.length !== 2 || root.querySelector('dialog[open]')) throw new Error('The notice shows more than once.');
+      root.remove();
+    }
+    localStorage.removeItem('agent-annual:anonymize-names');
+    const sample = document.createElement('div');
+    let images = 0;
+    render(sample, { ...demo }, { sample: true, download: () => { images++; } });
+    sample.querySelector('[data-action="download"]').click();
+    if (images !== 1) throw new Error('Fictional names need no notice.');
+    document.querySelector('output').textContent = 'PASS: five screens fit the window with 1, 2 and 3 tools, notice before the first image, hidden names, sparse headline, verdict, ladder and chart keys at 1280px, 390px and 320px';
   } catch (error) {
     document.querySelector('output').textContent = 'FAIL: ' + error.message;
   }
