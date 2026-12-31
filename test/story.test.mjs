@@ -22,6 +22,9 @@ test('setup leaves out dropped metrics and explains hook events', () => {
   assert.deepEqual(find.setupFindings(sparse), []);
   const tied = { hooks: { events: ['Stop', 'SessionStart'], topEvent: null, drop: false } };
   assert.equal(find.setupFindings(tied)[0].text, 'Points in a session where your hooks step in.');
+  const hooks = { hooks: { events: ['PreToolUse', 'SessionEnd'], topEvent: { name: 'PreToolUse' }, drop: false } };
+  assert.equal(find.setupFindings(hooks)[0].text, 'You set the most hooks for one moment: before a tool runs.');
+  assert.doesNotMatch(find.setupFindings(hooks)[0].text, /busiest/);
 });
 
 test('a connector share counts unnamed calls, and unnamed calls block the claim on the Annual', () => {
@@ -48,9 +51,44 @@ test('tool timelines stay inside the year and describe the pace', () => {
 test('message length trend ignores thin months and does not force a story', () => {
   const months = (...entries) => entries.map(([month, messages, avgWords]) => ({ month: `2026-${month}`, messages, avgWords }));
   assert.equal(find.lengthTrend(months(['01', 3, 400], ['02', 80, 20], ['03', 90, 21])).headline,
-    'Your messages kept a steady length.');
+    'Your messages were about as long in March as in February.');
+  assert.equal(find.lengthTrend(months(['02', 80, 100], ['03', 90, 110])).similar, true);
+  assert.equal(find.highlights({ habits: { messageLength: months(['02', 80, 100], ['03', 90, 110]) } }).some(({ text }) => /average message/.test(text)), false);
+  assert.equal(find.lengthTrend(months(['02', 80, 10], ['03', 90, 20])).headline,
+    'Your messages at least doubled in length from February to March.');
+  assert.equal(find.lengthTrend(months(['02', 80, 10], ['03', 90, 20])).detail,
+    '10 words on average in February, 20 in March.');
   assert.match(find.lengthTrend(months(['02', 80, 30], ['03', 90, 12])).headline, /shrank/);
+  // A peak in the middle: only the two months are compared, so nothing is called steady.
+  assert.equal(find.lengthTrend(months(['01', 80, 20], ['02', 80, 90], ['03', 80, 20])).headline,
+    'Your messages were about as long in March as in January.');
+  // 1.0 and 1.3 words both show as 1, so the sentence and the tile must not claim a change.
+  const rounded = months(['01', 80, 1], ['02', 80, 1.3]);
+  assert.equal(find.lengthTrend(rounded).detail, 'About 1 word on average in both January and February.');
+  assert.equal(find.lengthTrend(rounded).headline, 'Your messages were about as long in February as in January.');
+  assert.equal(find.highlights({ habits: { messageLength: rounded } }).some(({ text }) => /average message/.test(text)), false);
   assert.equal(find.lengthTrend(months(['02', 80, 30])), null);
+});
+
+test('year-scoped findings do not claim missing history proves never or joined', () => {
+  const skill = { top: [{ name: 'used', count: 4, inferred: 0, first: '2026-02', last: '2026-03' }], installed: 2, neverUsed: 1 };
+  const report = { skills: skill, connectors: { configured: 2, neverCalled: 1 }, habits: {} };
+  assert.deepEqual(find.skillFindings(skill).note, ['1', 'installed, not used in this year’s history']);
+  assert.deepEqual(find.connectorFindings(report.connectors).note, ['1', 'in your settings, no calls in this year’s history']);
+  const crewSkills = { top: [
+    { name: 'early', count: 4, inferred: 0, first: '2026-02', last: '2026-03' },
+    { name: 'late', count: 2, inferred: 0, first: '2026-05', last: '2026-06' },
+  ] };
+  assert.deepEqual(find.crewNotes(crewSkills).map(({ label, text }) => [label, text]), [
+    ['Earliest this year', 'First seen in February, 4 uses.'],
+    ['Latest this year', 'First seen in May, 2 uses.'],
+  ]);
+  assert.equal(find.highlights({ skills: { top: [], neverUsed: 5 }, habits: {} })[0].text,
+    'Installed, but not used in this year’s history.');
+  const words = JSON.stringify([
+    find.skillFindings(skill), find.connectorFindings(report.connectors), find.crewNotes(crewSkills), find.highlights(report),
+  ]);
+  assert.doesNotMatch(words, /never|joined|recruit/i);
 });
 
 test('the ladder has a place only with a score', () => {
@@ -102,12 +140,25 @@ test('ties, single items and unnamed calls get true sentences', () => {
   assert.equal(unnamed.caveat, '120 calls went to servers with no name.');
   assert.equal(find.byMonth([{ month: '2026-01', messages: 3, avgWords: 400 }], 'avgWords')[0], 0);
   assert.equal(find.byMonth([{ month: '2026-01', messages: 3, avgWords: 400 }], 'messages')[0], 3);
+  assert.equal(find.subagentFindings({ top: [], mostInOneSession: 2 }).lead, 'Your subagents ran without a name to show.');
+});
+
+test('hidden names preserve default and rank other subagents', () => {
+  const hidden = displayReport({ namesHidden: true, subagents: { top: [
+    { name: 'default', runs: 4 }, { name: 'Explore', runs: 2 },
+  ] } });
+  assert.deepEqual(hidden.subagents.top.map(({ name }) => name), ['default', 'Subagent 2']);
+  assert.equal(find.subagentFindings(hidden.subagents).top[0].label, 'Unnamed helper');
+  assert.equal(find.subagentFindings(hidden.subagents).lead, 'Your busiest helpers had no name.');
 });
 
 test('every chapter is drawn from the display report and never says cue', async () => {
   const source = await readFile(new URL('../web/story.mjs', import.meta.url), 'utf8');
   assert.match(source, /\[setup, habits, judgment, crew, annual\]\[step\]\(displayReport\(report\),/);
   assert.doesNotMatch(source, /\bcues?\b/i);
+  assert.doesNotMatch(source, /by themselves/);
+  assert.match(source, /No messages\\nto show yet\./);
+  assert.match(source, /Your agents also read skill files \$\{count\(reads, 'time'\)\}\./);
 });
 
 test('file reads never lead, unless the history has no call at all', () => {

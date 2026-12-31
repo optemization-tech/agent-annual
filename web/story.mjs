@@ -272,7 +272,7 @@ function habits(report) {
     }));
   }
   return {
-    hero: hero('The Habits', data.busiestWeekday ? `${data.busiestWeekday} was\nyour day.` : 'You had\na rhythm.',
+    hero: hero('The Habits', !active ? 'No messages\nto show yet.' : data.busiestWeekday ? `${data.busiestWeekday} was\nyour day.` : 'You had\na rhythm.',
       !active ? 'More history can help fill in this chapter.' : data.busiestMonth
         ? `You sent ${count(data.messages, 'message')} this year. ${data.busiestMonth} was the busiest month.`
         : `You sent ${count(data.messages, 'message')} this year.`),
@@ -370,7 +370,7 @@ function packTile(skills, opened, remember) {
   const more = top.length - shown.length;
   const rest = element('p', 'aa-footnote', [
     more > 0 && `And ${count(more, 'more skill')} on the bench.`,
-    reads > 0 && `Your agents also loaded skill files by themselves ${count(reads, 'time')}.`,
+    reads > 0 && `Your agents also read skill files ${count(reads, 'time')}.`,
   ].filter(Boolean).join(' '));
   table.append(list);
   card.append(table, rest);

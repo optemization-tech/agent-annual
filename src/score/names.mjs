@@ -8,7 +8,10 @@ export function displayReport(report) {
     if (!report[key]) continue;
     hidden[key] = {
       ...report[key],
-      top: (report[key].top ?? []).map((entry, index) => ({ ...entry, name: `${label} ${index + 1}` })),
+      top: (report[key].top ?? []).map((entry, index) => ({
+        ...entry,
+        name: key === 'subagents' && entry.name.toLowerCase() === 'default' ? entry.name : `${label} ${index + 1}`,
+      })),
     };
   }
   return hidden;
