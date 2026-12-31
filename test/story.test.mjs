@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { displayReport } from '../src/score/names.mjs';
-import { demo, demoForYear, loaded, long, scored, sparse } from '../web/demo-data.mjs';
+import { demo, demoForYear, full, loaded, long, scored, sparse } from '../web/demo-data.mjs';
 import { importNotes } from '../web/entry.mjs';
 import { cursorMissingDates } from '../src/import/index.mjs';
 import * as find from '../web/findings.mjs';
@@ -229,7 +229,7 @@ test('kind messages by month and by tool need enough rated messages', () => {
 });
 
 test('sample reports use schema version 2, plain copy and the selected year', () => {
-  for (const report of [demo, scored, sparse, long, loaded]) {
+  for (const report of [demo, scored, sparse, long, loaded, full]) {
     assert.equal(report.schemaVersion, 2);
     assert.doesNotMatch(everything(report), /\bcues?\b|undefined|NaN|!/i);
   }
@@ -259,4 +259,13 @@ test('2: the first image needs a notice about real names, unless no real name sh
   assert.equal(find.showsRealNames(sparse), false);
   assert.equal(find.showsRealNames({ skills: { top: [{ name: 'Skill 1', count: 2 }] }, subagents: { top: [{ name: 'default', runs: 1 }] } }), false);
   assert.equal(find.showsRealNames({ skills: { top: [] }, subagents: { top: [{ name: 'Explore', runs: 1 }] } }), true);
+});
+
+test('the full sample fills The Setup, so the browser page can check that it fits', () => {
+  assert.equal(find.toolYear(full.sources, full.year).rows.length, 3);
+  assert.ok(find.toolYear(full.sources, full.year).rows.every(({ pace }) => pace));
+  assert.equal(find.setupFindings(full).length, 3);
+  assert.ok(find.subagentFindings(full.subagents).usual);
+  assert.ok(find.connectorFindings(full.connectors).caveat);
+  assert.equal(full.warnings.length, 1);
 });

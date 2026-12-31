@@ -145,6 +145,16 @@ export const long = {
   persona: { name: 'The Weekend Builder', description: '100% of your messages went out on a weekend.' },
 };
 
+// Every part of The Setup at its longest, so the screen has the least room.
+export const full = {
+  ...demo,
+  sources: demo.sources.map((source, index) => (
+    { ...source, first: `2026-0${index + 1}-11`, last: '2026-12-29', days: 171 })),
+  hooks: { ...demo.hooks, topEvent: { name: 'PermissionRequest', count: 3 } },
+  connectors: { ...demo.connectors, unnamedCalls: 5210, unnamedServers: 2 },
+  warnings: ['Limited coverage'],
+};
+
 export function demoForYear(year) {
   // Every dated field starts with the edition year.
   const dated = JSON.parse(JSON.stringify(demo).replaceAll(`"${demo.year}-`, `"${year}-`));
