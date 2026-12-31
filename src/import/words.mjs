@@ -18,7 +18,8 @@ const hostHeading = /^\s*# AGENTS\.md/i;
 const hostName = new RegExp(`^(?:${hostNames})$`, 'i');
 
 // Hosts add new tags. One snake_case tag around the whole message, with no word
-// outside it, is a block from a host and not a sentence from a person.
+// outside it, is a block from a host and not a sentence from a person. A tag with
+// hyphens can be a web component that a person pasted, so only known ones count.
 function isHostBlock(text) {
   const tag = /^\s*<(?!pasted_)([a-z]+(?:_[a-z]+)+)[\s>]/.exec(text)?.[1];
   const end = `</${tag}>`;
@@ -53,6 +54,8 @@ export function ownWords(text) {
 
 const flat = text => text.replace(/\s+/g, ' ').trim();
 
+export const linesOf = text => text.split('\n').map(flat).filter(Boolean);
+
 // One spelling for a prompt, so the raw and the tagged copy of a command match.
 export function canonical(text) {
   const command = typedCommand(text);
@@ -68,7 +71,16 @@ export function isCopy(history, turn) {
   const apart = Math.abs(history.second - turn.second);
   const parts = history.text.split(placeholder).map(flat).filter(Boolean);
   if (!parts.length) return apart <= 60;
-  if (apart > LONG || (parts[0] === history.text && history.text.split(' ').length < 3)) return false;
+  if (apart > LONG) return false;
+  if (parts[0] === history.text) {
+    // With no paste, only whole lines can match. A longer sentence is another message.
+    const lines = turn.lines ?? [];
+    return history.text.split(' ').length >= 3 && lines.some((_, first) => {
+      let joined = lines[first];
+      for (let next = first + 1; joined.length < history.text.length && next < lines.length; next++) joined += ` ${lines[next]}`;
+      return joined === history.text;
+    });
+  }
   let from = 0;
   return parts.every(part => {
     const at = turn.text.indexOf(part, from);

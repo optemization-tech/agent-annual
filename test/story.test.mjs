@@ -194,6 +194,7 @@ test('a short code from the plugin name stays on every skill, in capitals', () =
   const labels = (...names) => find.skillUse({ top: names.map(name => ({ name, count: 2, inferred: 0 })) }).list.map(({ label }) => label);
   assert.deepEqual(labels('garden-tools:gt-seed-review', 'garden-tools:GT_plan', 'garden-tools:water', 'garden-tools:gt', 'garden-tools:beds:gt-pdf'),
     ['GT seed review', 'GT plan', 'Water', 'GT', 'GT PDF']);
+  assert.deepEqual(labels('pack:pre-commit', 'vue-setup', 'bun-test'), ['Pre commit', 'Vue setup', 'Bun test']);
   assert.deepEqual(labels('compound-engineering:ce-plan', 'ce-doc-review', 'compound-engineering:ce_work', 'all-day:ad-plan'),
     ['CE plan', 'CE doc review', 'CE work', 'AD plan']);
   assert.deepEqual(labels('garden-tools:gt-plan', 'pond-care:pc-plan', 'garden-tools:gt-work'), ['GT plan', 'PC plan', 'GT work']);
@@ -256,5 +257,6 @@ test('2: the first image needs a notice about real names, unless no real name sh
   assert.equal(find.showsRealNames(demo), true);
   assert.equal(find.showsRealNames({ ...demo, namesHidden: true }), false);
   assert.equal(find.showsRealNames(sparse), false);
+  assert.equal(find.showsRealNames({ skills: { top: [{ name: 'Skill 1', count: 2 }] }, subagents: { top: [{ name: 'default', runs: 1 }] } }), false);
   assert.equal(find.showsRealNames({ skills: { top: [] }, subagents: { top: [{ name: 'Explore', runs: 1 }] } }), true);
 });

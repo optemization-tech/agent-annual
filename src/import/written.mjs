@@ -6,6 +6,8 @@ const KEEP = 8; // Keep one sample in eight, chosen by its hash.
 const MIN_WORDS = 40;
 const MIN_SAMPLES = 3;
 const MIN_SHARE = 0.6;
+// One Map holds about 16 million entries and then throws. A heavy year has 3 million.
+const LIMIT = 8_000_000;
 
 function* samples(text) {
   const words = [];
@@ -42,23 +44,29 @@ function inputs(row) {
     ? message.content.filter(part => part?.type === 'tool_use').map(({ input }) => input) : [];
 }
 
-export function createWritten() {
+export function createWritten({ limit = LIMIT } = {}) {
   const earliest = new Map(); // Hash to time. No text stays here.
+  const mine = new Set(); // Samples that the user wrote before any agent did.
   return {
+    get size() { return earliest.size; },
     add(row, time) {
       for (const input of inputs(row)) for (const text of strings(input)) {
         if (text.length < MIN_WORDS * 3) continue;
         for (const sample of samples(text)) {
+          if (earliest.size >= limit && !earliest.has(sample)) continue;
           if (!(earliest.get(sample) <= time)) earliest.set(sample, time);
         }
       }
     },
     isLong: text => text.length >= MIN_WORDS * 3 && (text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) >= MIN_WORDS,
-    // Only an earlier call counts. An agent can also copy what the user wrote.
+    // Only an earlier call counts. An agent can also copy what the user wrote,
+    // and the user can send that again, so ask in the order of time.
     before(text, time) {
       const all = [...new Set(samples(text))];
-      return all.length >= MIN_SAMPLES &&
-        all.filter(sample => earliest.get(sample) < time).length >= all.length * MIN_SHARE;
+      const found = all.length >= MIN_SAMPLES &&
+        all.filter(sample => earliest.get(sample) < time && !mine.has(sample)).length >= all.length * MIN_SHARE;
+      if (!found) for (const sample of all) mine.add(sample);
+      return found;
     },
   };
 }

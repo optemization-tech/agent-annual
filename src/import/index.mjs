@@ -5,7 +5,7 @@ import { connectorName, orHidden, safeName, sameSkill, skillKey, skillName } fro
 import { classify } from './paths.mjs';
 import { cursorTime, toolCalls } from './tools.mjs';
 import { isControl, typedCommand } from './typed.mjs';
-import { canonical, isCopy, isHostText, ownWords, withoutHostBlocks } from './words.mjs';
+import { canonical, isCopy, isHostText, linesOf, ownWords, withoutHostBlocks } from './words.mjs';
 import { createWritten } from './written.mjs';
 import { decompress } from './zstd.mjs';
 
@@ -380,13 +380,15 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         // Codex can write one prompt as an event and as a response.
         if (message.variant && previous && message.variant !== previous.variant &&
             fingerprint === previous.fingerprint && Math.abs(time - previous.time) <= 5000) {
+          // Only one copy can name the sender.
+          if (sender !== 'human' && previous.sent?.author === 'human') previous.sent.author = 'unknown';
           previous = undefined;
           continue;
         }
         if (message.variant) previous = { variant: message.variant, fingerprint, time };
         if (startsTurn) {
           typed = latest = undefined;
-          const turn = { second, text: text.slice(0, 20_000) };
+          const turn = { second, text: text.slice(0, 20_000), ...(kind !== 'history' && message.text.includes('\n') ? { lines: linesOf(message.text.slice(0, 20_000)) } : {}) };
           if (kind === 'history') {
             if (isTranscribed(source, sessionId && sessionKey, turn)) continue;
           } else for (const key of [`${source}:${sessionKey}`, `${source}:at:${second}`]) {
@@ -426,7 +428,10 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         const sent = { text: words || message.text, at, source, author,
           ...(sessionId ? { session: `${source}:${sessionKey}` } : {}) };
         // Another agent can have written a long prompt. Decide that at the end.
-        if (author === 'human' && written.isLong(words)) held.push([sent, ownTime ? time.getTime() : time.getTime() + MINUTE]);
+        // A later Codex copy can still name the sender.
+        const isLong = author === 'human' && written.isLong(words);
+        if (message.variant && previous) previous.sent = sent;
+        if (isLong || message.variant) held.push({ sent, isLong, time: ownTime ? time.getTime() : time.getTime() + MINUTE });
         else onMessage(sent);
       }
     } finally {
@@ -443,7 +448,9 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
     }
   }
 
-  for (const [sent, time] of held) onMessage(written.before(sent.text, time) ? { ...sent, author: 'unknown' } : sent);
+  for (const { sent, isLong, time } of held.sort((a, b) => a.time - b.time)) {
+    onMessage(isLong && sent.author === 'human' && written.before(sent.text, time) ? { ...sent, author: 'unknown' } : sent);
+  }
 
   for (const [source, entry] of stats) {
     if (entry.first.slice(5, 10) !== '01-01' || entry.last.slice(5, 10) !== '12-31') {

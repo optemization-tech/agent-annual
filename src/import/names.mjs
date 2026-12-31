@@ -26,7 +26,7 @@ function isScrambled(name) {
   const runs = name.match(/[A-Za-z0-9]+/g) ?? [];
   const swaps = (run, pattern) => run.match(pattern)?.length ?? 0;
   return runs.filter(run => run.length >= 4 && /\d/.test(run) && /[a-z]/i.test(run) && !numeronym.test(run)).length >= 3 ||
-    runs.some(run => (run.length >= 12 && swaps(run, /\d(?=[a-z])|[a-z](?=\d)/gi) >= 4) ||
+    runs.some(run => (run.length >= 8 && swaps(run, /\d(?=[a-z])|[a-z](?=\d)/gi) >= 4) ||
       (run.length >= 16 && swaps(run, /[a-z](?=[A-Z])/g) >= 6));
 }
 
@@ -41,7 +41,7 @@ const addresses = [
   /[^\s_-][\s_-]at[\s_-].*[\s._-](?:com|net|org|io|dev|app|co|ai|example|invalid|test)$/i, // mira-at-acme-example
   // A host with its dots rewritten.
   /[\s_-](?:com|net|org|invalid|localdomain|lan|corp|internal)$/i,
-  /_io$|_example(?:_[a-z]+)?$/i,
+  /_io$|-\w+-io$|_example(?:_[a-z]+)?$/i,
 ];
 
 const paths = [

@@ -101,7 +101,7 @@ Names of skills, connectors and subagents are real by default. They can include
 the name of a client or product. A name that looks like a path, a file, a web or
 email address, a phone number, an ID, a hash or a credential never enters the
 report. It becomes `Skill 1`, `Connector 1` or `Subagent 1`, with the number of its
-rank. The shape of a name cannot show that it belongs to a person or a company, so
+rank. This check can miss an unusual token. The shape of a name cannot show that it belongs to a person or a company, so
 those names stay until the user hides them. The screens show one notice before the
 first image in a run, and it offers to hide all names.
 

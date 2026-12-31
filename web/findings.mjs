@@ -59,17 +59,17 @@ const acronyms = new Set(['ai', 'api', 'cli', 'cro', 'css', 'csv', 'docx', 'html
 // these words or common short forms.
 const shortWords = new Set(`
   ace act ad add ads age aid aim air all am an and any app apt arc are arm art as ask at ate awe axe bad bag ban bar bat be
-  bed bee beg bet bib bid big bin bit bot bow box boy bud bug bus but buy by bye cab can cap car cat cop cow cry cub cue cup
+  bed bee beg bet bib bid big bin bit bot bow box boy bud bug bun bus but buy by bye cab can cap car cat cop cow cry cub cue cup
   cut dad dam day den dev dew did die dig dim dip do doc doe dog dot dry due dug duo dye ear eat ebb egg ego elf end env era
   eve eye fan far fat fax fed fee few fig fin fir fit fix fly fog for fox fry fun fur gap gas gel gem get gig git go god got
   gum gut guy gym had ham has hat hay he hen her hex hey hi hid him hip his hit hop hot how hub hue hug hum hut ice icy if
   ill in ink inn ion is it its ivy jab jam jar jaw jet job jog joy jug key kid kin kit lab lad lap law lay led leg let lid
   lie lip lit log lot low mac mad man map mat max may me men met mid min mix mob mod mom mop mud mug my nap net new nil no
   nod nor not now nut oak odd of off oh oil ok old on one op opt or orb ore our out owe owl own pad pal pan pay pea peg pen
-  pet pie pig pin pit pod pop pot pro pub pun put ram ran rat raw ray red rep rib rid rig rim rip rob rod rot row rub rug
+  pet pie pig pin pit pod pop pot pre pro pub pun put ram ran rat raw ray red rep rib rid rig rim rip rob rod rot row rub rug
   run rye sad saw say sea see set sew she shy sip sir sit six ski sky sly so sob sol son sow soy spa spy sub sum sun tab tag tan
   tap tar tax tea tee ten the tie tin tip to toe ton too top toy try tub tug two up us use van vet via vow wag war was wax
-  way we web wed wet who why wig win wit won wow yes yet you zap zen zip zoo
+  vue way we web wed wet who why wig win wit won wow yes yet you zap zen zip zoo
 `.trim().split(/\s+/));
 const split = name => name.split(/[\s_-]+/).filter(Boolean);
 
@@ -102,8 +102,9 @@ export function helperName(name) {
 const labeled = (top, label) => top.map(entry => ({ ...entry, label: label(entry.name) }));
 
 // An image can show these names, and a name can reveal a tool or a client.
+const neutral = /^(?:(?:Skill|Connector|Subagent) \d+|default)$/i;
 export const showsRealNames = ({ namesHidden, skills, connectors, subagents }) =>
-  !namesHidden && [skills, connectors, subagents].some(group => group?.top?.length > 0);
+  !namesHidden && [skills, connectors, subagents].some(group => group?.top?.some(({ name }) => !neutral.test(name)));
 
 export function percent(part, whole) {
   const share = Math.round(100 * part / whole);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { collect } from '../src/import/index.mjs';
+import { createWritten } from '../src/import/written.mjs';
 import { createScorer } from '../src/score/index.mjs';
 import { displayReport } from '../src/score/names.mjs';
 
@@ -38,7 +39,8 @@ const secret = ['v9Qm2Lc8Dt4Fk6Ns', 'W7p1Hr5Jx3Za0Be', 'Y8q2Lm4'].join('+');
 const unsafe = ['https://vault.example.invalid/app', '/Users/mira/private/client-ledger.json', 'C:client-ledger.json', 'evidence.json',
   'mira-at-acme-example', 'vault_example', 'vault-example-invalid', 'vault_example_dev', '127.1', '0x7f000001',
   ['vaultsk', 'proj', 'demo-9567-zzzz-demo-window'].join('-'), 'k8s-Ab3d-Ef5g-Hi7j-Kl9m', 'sid_a1b2_c3d4_e5f6_g7h8',
-  'mcp__Acme-Orchard__invoice', 'ops:12345v', secret, 'a1b2c3d', 'deadbeef00112233', 'C:\\garden\\plan', '../garden/plan:x'];
+  'mcp__Acme-Orchard__invoice', 'ops:12345v', secret, 'a1b2c3d', 'deadbeef00112233', 'C:\\garden\\plan', '../garden/plan:x',
+  ['vault', 'x7Kq9mP2wL4'].join('-'), 'vault-acme-io'];
 
 test('1, 3, 4: a name shaped like a secret, path or host becomes a neutral label in the report', async () => {
   for (const name of unsafe) {
@@ -186,4 +188,28 @@ test('14: a sentence about a command tag is a message, not a use', async () => {
   const text = '<command-name>/tidy</command-name> is a tag that I want to discuss.';
   const { calls, human: words } = await read([installed('tidy'), claude([user(start, text)])]);
   assert.deepEqual([calls, words], [{}, [text]]);
+});
+
+test('review: a prompt that the user wrote first stays with the user when they send it again', async () => {
+  const brief = Array.from({ length: 60 }, (_, index) => `fictional${index} shed${index * 7}`).join(' ');
+  assert.deepEqual(await human(user(start, brief), tool(start + 60_000, 'Write', { content: brief }), user(start + 3_600_000, brief)), [brief, brief]);
+});
+
+test('review: a history row that only starts like a transcript turn is its own message', async () => {
+  const history = file('.claude/history.jsonl', [typed(start + 60_000, 'please run the tests'), typed(start + 90_000, 'water the beds'), typed(start + 91_000, 'rake the leaves')]);
+  const { human: texts } = await read([claude([user(start, 'please run the tests again with coverage'), user(start + 95_000, 'water the beds\nrake the leaves')]), history]);
+  assert.deepEqual(texts.sort(), ['please run the tests', 'please run the tests again with coverage', 'water the beds\nrake the leaves']);
+});
+
+test('review: a later copy of a Codex prompt can show that an agent sent it', async () => {
+  const event = { type: 'event_msg', timestamp: iso(start), payload: { type: 'user_message', message: 'Water the beds.' } };
+  assert.deepEqual((await read([codex([event, codexUser(start + 10, 'Water the beds.', { origin: { kind: 'agent' } })])])).human, []);
+  assert.deepEqual((await read([codex([event, codexUser(start + 10, 'Water the beds.')])])).human, ['Water the beds.']);
+});
+
+test('review: the store of agent text has a limit', () => {
+  const row = index => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', input: { content: Array.from({ length: 200 }, (_, at) => `word${index}x${at}`).join(' ') } }] } });
+  const written = createWritten({ limit: 50 });
+  for (let index = 0; index < 20; index++) written.add(row(index), index);
+  assert.ok(written.size > 0 && written.size <= 50);
 });
