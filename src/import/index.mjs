@@ -158,6 +158,19 @@ function applyConfig(input, file, setup, source, findings) {
   }
 }
 
+// A history file repeats prompts that transcripts also hold. Read it last, when
+// the sessions with a transcript are known.
+async function* historyLast(files) {
+  const held = [];
+  for await (const file of files) {
+    if (classify(file.path)?.kind === 'history') held.push(file);
+    else yield file;
+  }
+  yield* held;
+}
+
+const nearby = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
+
 export async function collect(files, { year, timeZone, onMessage = () => {} }) {
   const clock = createClock(timeZone);
   const findings = createFindings();
@@ -168,6 +181,8 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
   );
   const measured = new Set();
   const seen = new Set();
+  const transcribed = new Set();
+  const typedAt = new Set();
 
   function record({ id, ...call }, at, session, fallback) {
     const time = at instanceof Date ? at : dateOf(at);
@@ -176,7 +191,7 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
     if (calledIn === year) findings.call(call, { id: hash(id ?? fallback), month, session: hash(String(session)) });
   }
 
-  for await (const file of files) {
+  for await (const file of historyLast(files)) {
     const type = classify(file.path);
     if (!type) continue;
     const { source, kind } = type;
@@ -291,10 +306,22 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
             : `${source}: skipped messages without valid dates.`);
           continue;
         }
+        const sessionId = message.session ?? (kind === 'history' ? undefined : session);
+        const sessionKey = hash(String(sessionId));
+        const second = Math.floor(time / 1000);
+        const author = authorOf(message, row, source, delegated, automated);
+        if (kind === 'history') {
+          // The two copies can differ in time and in text, such as a paste, so
+          // match them by session. Old rows have no session, only a time.
+          if (sessionId ? transcribed.has(`${source}:${sessionKey}`)
+            : nearby.some(offset => typedAt.has(`${source}:${second + offset}`))) continue;
+        } else if (message.role === 'user') {
+          transcribed.add(`${source}:${sessionKey}`);
+          if (author === 'human') typedAt.add(`${source}:${second}`);
+        }
         const local = clock(time);
         if (local.year !== year) continue;
         const at = time.toISOString();
-        const author = authorOf(message, row, source, delegated, automated);
         const fingerprint = hash(message.text.trim());
         if (message.variant && previous && message.variant !== previous.variant &&
             fingerprint === previous.fingerprint && Math.abs(time - previous.time) <= 5000) {
@@ -302,12 +329,10 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
           continue;
         }
         if (message.variant) previous = { variant: message.variant, fingerprint, time };
-        const sessionId = message.session ?? (kind === 'history' ? undefined : session);
-        const contentKey = `${source}:${message.role}:${Math.floor(time / 1000)}:${fingerprint}`;
+        const contentKey = `${source}:${message.role}:${second}:${fingerprint}`;
         const idKey = message.id && `${source}:id:${hash(String(message.id))}`;
         const copies = seenContent(stats, source);
         const matching = copies.get(contentKey) ?? new Map();
-        const sessionKey = hash(String(sessionId));
         const duplicate = (idKey && seen.has(idKey)) ||
           (matching.size > 0 && !matching.has(kind)) ||
           (!idKey && matching.get(kind)?.has(sessionKey));
@@ -323,7 +348,7 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         entry.messages++;
         entry.days.add(local.date);
         entry.months.add(local.month);
-        if (sessionId) entry.sessions.add(hash(String(sessionId)));
+        if (sessionId) entry.sessions.add(sessionKey);
         onMessage({ text: message.text, at, source, author,
           ...(sessionId ? { session: `${source}:${sessionKey}` } : {}) });
       }
