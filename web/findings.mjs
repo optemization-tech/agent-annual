@@ -55,18 +55,61 @@ export function shorten(name, limit = 26) {
 const acronyms = new Set(['ai', 'api', 'cli', 'cro', 'css', 'csv', 'docx', 'html', 'mcp', 'pdf', 'pptx', 'pr', 'qa', 'seo',
   'sql', 'tdd', 'ui', 'ux', 'xlsx']);
 
-// Shows "Grill me" for pack:grill-me.
-export function readable(name) {
+// A leading token of two or three letters is a short code, unless it is one of
+// these words or common short forms.
+const shortWords = new Set(`
+  ace act ad add ads age aid aim air all am an and any app apt arc are arm art as ask at ate awe axe bad bag ban bar bat be
+  bed bee beg bet bib bid big bin bit bot bow box boy bud bug bus but buy by bye cab can cap car cat cop cow cry cub cue cup
+  cut dad dam day den dev dew did die dig dim dip do doc doe dog dot dry due dug duo dye ear eat ebb egg ego elf end env era
+  eve eye fan far fat fax fed fee few fig fin fir fit fix fly fog for fox fry fun fur gap gas gel gem get gig git go god got
+  gum gut guy gym had ham has hat hay he hen her hex hey hi hid him hip his hit hop hot how hub hue hug hum hut ice icy if
+  ill in ink inn ion is it its ivy jab jam jar jaw jet job jog joy jug key kid kin kit lab lad lap law lay led leg let lid
+  lie lip lit log lot low mac mad man map mat max may me men met mid min mix mob mod mom mop mud mug my nap net new nil no
+  nod nor not now nut oak odd of off oh oil ok old on one op opt or orb ore our out owe owl own pad pal pan pay pea peg pen
+  pet pie pig pin pit pod pop pot pro pub pun put ram ran rat raw ray red rep rib rid rig rim rip rob rod rot row rub rug
+  run rye sad saw say sea see set sew she shy sip sir sit six ski sky sly so sob sol son sow soy spa spy sub sum sun tab tag tan
+  tap tar tax tea tee ten the tie tin tip to toe ton too top toy try tub tug two up us use van vet via vow wag war was wax
+  way we web wed wet who why wig win wit won wow yes yet you zap zen zip zoo
+`.trim().split(/\s+/));
+const split = name => name.split(/[\s_-]+/).filter(Boolean);
+
+// pack-tools:pt-tidy starts with "pt", the initials of its plugin.
+function shortCode(name) {
+  const [own, ...plugins] = name.split(':').reverse();
+  const [code, ...rest] = split(own.toLowerCase());
+  return rest.length > 0 && code.length > 1 &&
+    plugins.some(plugin => split(plugin.toLowerCase()).map(word => word[0]).join('') === code);
+}
+
+// Shows "Grill me" for pack:grill-me, and "Tidy" or "PT tidy" for
+// pack-tools:pt-tidy.
+export function readable(name, keepCode = false) {
   const own = name.split(':').at(-1) || name;
-  const words = own.split(/[\s_-]+/).filter(Boolean).map(word => acronyms.has(word) ? word.toUpperCase() : word).join(' ');
-  return words ? words[0].toUpperCase() + words.slice(1) : own;
+  const coded = shortCode(name);
+  const [first, ...rest] = split(own);
+  if (!first) return own;
+  const lead = coded ? keepCode && first.toUpperCase()
+    : !name.includes(':') && /^[a-z]{2,3}$/i.test(first) && !shortWords.has(first.toLowerCase()) ? first.toUpperCase() : first;
+  const words = [lead, ...rest].filter(Boolean).map(word => acronyms.has(word) ? word.toUpperCase() : word).join(' ');
+  return words[0].toUpperCase() + words.slice(1);
 }
 
 const isUnnamed = name => name.toLowerCase() === 'default';
 
-export function helperName(name) {
+export function helperName(name, keepCode = false) {
   if (isUnnamed(name)) return 'Unnamed helper';
-  return readable(/^[a-z]/.test(name) ? name.replace(/([a-z])([A-Z][a-z])/g, (_, before, after) => `${before} ${after.toLowerCase()}`) : name);
+  return readable(/^[a-z]/.test(name) ? name.replace(/([a-z])([A-Z][a-z])/g, (_, before, after) => `${before} ${after.toLowerCase()}`) : name, keepCode);
+}
+
+// Adds a label to each entry. Dropping a short code can make two names equal,
+// so those keep the code. Pass the whole list of the report.
+function labeled(top, label) {
+  const seen = new Map();
+  for (const { name } of top) {
+    const key = label(name).toLowerCase();
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  return top.map(entry => ({ ...entry, label: label(entry.name, seen.get(label(entry.name).toLowerCase()) > 1) }));
 }
 
 export function percent(part, whole) {
@@ -80,12 +123,13 @@ export const leads = (list, key) => list.length === 1 || list[0]?.[key] > list[1
 // The skills to show. A call is a choice. A file read is an agent loading the
 // skill by itself, so reads rank only when the history has no call at all.
 export function skillUse({ top = [] } = {}) {
-  const chosen = top.filter(({ count, inferred = 0 }) => count > inferred);
+  const named = labeled(top, readable);
+  const chosen = named.filter(({ count, inferred = 0 }) => count > inferred);
   const loaded = !chosen.length && top.length > 0;
   return {
     loaded,
-    list: (loaded ? top : chosen).map(({ name, count, inferred = 0, first, last }) =>
-      ({ name, label: readable(name), uses: loaded ? count : count - inferred, first, last })),
+    list: (loaded ? named : chosen).map(({ name, label, count, inferred = 0, first, last }) =>
+      ({ name, label, uses: loaded ? count : count - inferred, first, last })),
     reads: loaded ? 0 : top.reduce((sum, { inferred = 0 }) => sum + inferred, 0),
   };
 }
@@ -122,12 +166,13 @@ export function connectorFindings({ top = [], unnamedCalls = 0, unnamedServers =
 }
 
 export function subagentFindings({ top = [], mostInOneSession } = {}) {
-  const [first, ...others] = top;
+  const named = labeled(top, helperName);
+  const [first, ...others] = named;
   const rest = others.reduce((sum, { runs }) => sum + runs, 0);
-  const name = first && shorten(helperName(first.name));
+  const name = first && shorten(first.label);
   const unnamed = first && isUnnamed(first.name);
   return {
-    top: top.map(entry => ({ ...entry, label: helperName(entry.name) })),
+    top: named,
     record: mostInOneSession || null,
     usual: first && !unnamed && leads(top, 'runs') ? `${name} was your usual pick.` : null,
     lead: !first ? null

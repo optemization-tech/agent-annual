@@ -133,6 +133,29 @@ test('names read as words, keep their acronyms and never cut inside a word', () 
     'Your busiest helpers had no name.');
 });
 
+test('a short code from the plugin name is dropped, unless two names then match', () => {
+  const labels = (...names) => find.skillUse({ top: names.map(name => ({ name, count: 2, inferred: 0 })) }).list.map(({ label }) => label);
+  assert.deepEqual(labels('garden-tools:gt-seed-review', 'garden-tools:GT_plan', 'garden-tools:water', 'garden-tools:gt', 'garden-tools:beds:gt-pdf'),
+    ['Seed review', 'Plan', 'Water', 'Gt', 'PDF']);
+  assert.deepEqual(labels('garden-tools:gt-plan', 'pond-care:pc-plan', 'garden-tools:gt-work'), ['GT plan', 'PC plan', 'Work']);
+  assert.deepEqual(labels('garden-tools:gt-plan', 'plan'), ['GT plan', 'Plan']);
+  assert.deepEqual(labels('gt-plan', 'xyz', 'bug-hunt', 'new-bed', 'my-list', 'Skill 1'),
+    ['GT plan', 'XYZ', 'Bug hunt', 'New bed', 'My list', 'Skill 1']);
+
+  // A skill that only agents read has no tile, but its name still counts.
+  const read = { name: 'plan', count: 9, inferred: 9 };
+  const called = { name: 'garden-tools:gt-plan', count: 4, inferred: 0, first: '2026-03', last: '2026-04' };
+  assert.equal(find.skillFindings({ top: [called, read] }).headline, 'GT plan was your go-to.');
+  assert.equal(find.highlights({ skills: { top: [called] } })[0].value, 'Plan');
+  assert.equal(find.highlights({ skills: { top: [called, read] } })[0].value, 'GT plan');
+
+  const crew = find.subagentFindings({ top: [{ name: 'garden-tools:gt-scout', runs: 5 }, { name: 'explorer', runs: 2 }] });
+  assert.deepEqual(crew.top.map(({ label }) => label), ['Scout', 'Explorer']);
+  assert.equal(crew.usual, 'Scout was your usual pick.');
+  const hidden = displayReport({ namesHidden: true, skills: { top: [called, read] } });
+  assert.deepEqual(find.skillUse(hidden.skills).list.map(({ label }) => label), ['Skill 1']);
+});
+
 test('kind messages by month and by tool need enough rated messages', () => {
   assert.equal(find.kindByMonth(demo.judgment.messageTones).headline, 'August was your kindest month.');
   assert.equal(find.kindByTool(demo.judgment.messageTones).headline, 'You were kindest to Claude Code.');

@@ -82,6 +82,11 @@ or a credential are left out.
 The report keeps each name as written. The screens drop the plugin prefix and
 turn hyphens into spaces, so `pack:release-notes` shows as `Release notes`.
 
+A short code that is the initials of the plugin is dropped too, so
+`garden-tools:gt-plan` shows as `Plan`. If two names in one report then match,
+the code stays in capitals: `GT plan`. Without a plugin prefix, a first token of
+two or three letters that is not a common word shows in capitals.
+
 Pass the report through `displayReport` from `src/score/names.mjs` before each
 render or export. With `namesHidden: true` it returns `Skill 1`, `Connector 1`
 and `Subagent 1`, in rank order.

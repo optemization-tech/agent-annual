@@ -71,6 +71,12 @@ test('subagent types that differ by case, punctuation or pack are one type', asy
   assert.equal(facts.subagents.used, 2);
 });
 
+test('Explore and explore are one type, and explorer is another', async () => {
+  const facts = await collect([file('.claude/projects/demo/one.jsonl',
+    ['Explore', 'Explore', 'explore', 'explorer'].map(type => claude(june, 'Agent', { subagent_type: type })))], options);
+  assert.deepEqual(facts.subagents.top, [{ name: 'Explore', runs: 3 }, { name: 'explorer', runs: 1 }]);
+});
+
 test('connectors merge spellings with settings and keep unknown ids unnamed', async () => {
   const known = '0a1b2c3d-1111-4222-8333-444455556666';
   const unknown = '9f8e7d6c-1111-4222-8333-444455556666';
