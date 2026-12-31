@@ -41,14 +41,16 @@ export function createFindings() {
     configured: name => configured.set(connectorKey(name), name),
     hook: event => { if (/^[A-Za-z]{1,40}$/.test(event)) add(events, event); },
     call({ kind, name, path, inferred, server, tool, scoped: project }, { id, month, session }) {
-      // A file read can repeat within a session. Count that skill once there.
-      const key = kind === 'skill' && inferred ? `read:${session}:${name}` : id;
       if (kind === 'typed') {
         if (name) typed.add(skillKey(name));
         return;
       }
-      if (seen.has(key)) return;
-      seen.add(key);
+      // A copied session repeats its calls with the same ids. A file read can
+      // also repeat within a session, so count that skill once there.
+      const keys = kind === 'skill' && inferred ? [id, `read:${session}:${name}`] : [id];
+      const repeated = keys.some(key => seen.has(key));
+      for (const key of keys) seen.add(key);
+      if (repeated) return;
       calls++;
       if (kind === 'rule') return add(ruleMonths, month);
       if (kind === 'memory') {

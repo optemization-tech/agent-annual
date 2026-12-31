@@ -329,19 +329,16 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
           continue;
         }
         if (message.variant) previous = { variant: message.variant, fingerprint, time };
+        // A fork or a resumed copy repeats rows with the same time and text, but
+        // it can give them new ids and a new session.
         const contentKey = `${source}:${message.role}:${second}:${fingerprint}`;
         const idKey = message.id && `${source}:id:${hash(String(message.id))}`;
-        const copies = seenContent(stats, source);
-        const matching = copies.get(contentKey) ?? new Map();
-        const duplicate = (idKey && seen.has(idKey)) ||
-          (matching.size > 0 && !matching.has(kind)) ||
-          (!idKey && matching.get(kind)?.has(sessionKey));
+        const duplicate = seen.has(contentKey) || (idKey && seen.has(idKey));
+        seen.add(contentKey);
         if (idKey) seen.add(idKey);
         if (duplicate) continue;
-        if (!matching.has(kind)) matching.set(kind, new Set());
-        matching.get(kind).add(sessionKey);
-        copies.set(contentKey, matching);
 
+        if (!stats.has(source)) stats.set(source, { messages: 0, sessions: new Set(), days: new Set(), months: new Set() });
         const entry = stats.get(source);
         if (!entry.first || local.date < entry.first) entry.first = local.date;
         if (!entry.last || local.date > entry.last) entry.last = local.date;
@@ -395,11 +392,4 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
     ...findings.finish({ hooksRead: measured.has('hooks'), connectorsRead: measured.has('connectors'), counts }),
     warnings: [...warnings].sort(),
   };
-}
-
-function seenContent(stats, source) {
-  if (!stats.has(source)) {
-    stats.set(source, { messages: 0, sessions: new Set(), days: new Set(), months: new Set(), copies: new Map() });
-  }
-  return stats.get(source).copies;
 }
