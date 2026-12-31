@@ -160,5 +160,5 @@ export function createScorer({ timeZone, keepText = false } = {}) {
     };
   }
 
-  return { onMessage, rate: tone.rate, finish };
+  return { onMessage, rate: tone.rate, failTone: tone.fail, finish };
 }

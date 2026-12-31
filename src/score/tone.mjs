@@ -68,6 +68,7 @@ export function createTone({ keepText = false } = {}) {
   // Text stays in memory, only for a run that has the local model.
   const waiting = [];
   let counts = null;
+  let failure = null;
   const byMonth = new Map();
   const byTool = new Map();
   let shortened = 0;
@@ -93,13 +94,21 @@ export function createTone({ keepText = false } = {}) {
       }
       counts = totals;
     },
+    fail(reason) {
+      failure = reason;
+      counts = null;
+    },
     finish(messages) {
       const base = {
         score: null, verdict: null, tier: null,
         ladder: ladder.map((tier) => ({ ...tier })),
         messageTones: null,
         coverage: messages
-          ? `Want a score? Run the local command with --tone, a one-time ${MODEL_SIZE} download.`
+          ? failure === 'model'
+            ? 'The tone model could not finish, so there is no score.'
+            : failure === 'download'
+              ? 'The tone model could not be downloaded, so there is no score. Run the command again to retry.'
+              : `Want a score? Run the local command with --tone, a one-time ${MODEL_SIZE} download.`
           : 'No score this year. There were no messages to read.',
       };
       if (!counts) return base;

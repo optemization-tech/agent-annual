@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { applyHead, inputs } from './head.mjs';
@@ -51,36 +51,64 @@ export async function hasModel(directory = modelDirectory(), model = MODEL) {
   return Boolean(await readVerified(directory, model));
 }
 
+// Only these messages reach the user. The text of any other error can hold a
+// path, so it stays in the cause.
+class DownloadError extends Error {}
+const notSaved = (cause) => new DownloadError('Could not save the tone model on this computer.', { cause });
+
 // The only network call in the local command. It sends no history and no
 // identifiers, and it runs only after the user approves it.
 export async function downloadModel({ directory = modelDirectory(), model = MODEL, onProgress = () => {}, request = fetch } = {}) {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  // Remove what a stopped download left behind. A newer part can be in use.
+  try {
+    for (const name of await readdir(directory)) {
+      if (!name.endsWith('.part')) continue;
+      const path = join(directory, name);
+      if (Date.now() - (await stat(path)).mtimeMs > 10 * 60_000) await rm(path, { force: true });
+    }
+  } catch {}
+  try {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+  } catch (cause) {
+    throw notSaved(cause);
+  }
   let received = 0;
   for (const file of model.files) {
     const partial = join(directory, `${file.name}.${randomBytes(6).toString('hex')}.part`);
-    const handle = await open(partial, 'wx', 0o600);
+    let handle;
+    try {
+      handle = await open(partial, 'wx', 0o600);
+    } catch (cause) {
+      throw notSaved(cause);
+    }
+    let saving = false;
     try {
       const response = await request(`https://${model.source}/resolve/${model.revision}/${file.path}`);
-      if (!response.ok || !response.body) throw new Error(`The tone model download failed with status ${response.status}.`);
+      if (!response.ok || !response.body) throw new DownloadError(`The tone model download failed with status ${response.status}.`);
       const hash = createHash('sha256');
       let size = 0;
       for await (const chunk of response.body) {
         size += chunk.length;
         if (size > file.bytes) break;
         hash.update(chunk);
+        saving = true;
         await handle.writeFile(chunk);
+        saving = false;
         received += chunk.length;
         onProgress(received, model.bytes);
       }
       if (size !== file.bytes || hash.digest('hex') !== file.sha256) {
-        throw new Error('The tone model download did not match its checksum. Nothing was installed.');
+        throw new DownloadError('The tone model download did not match its checksum. Nothing was installed.');
       }
+      saving = true;
       await handle.close();
       await rename(partial, join(directory, file.name));
     } catch (error) {
       await handle.close().catch(() => {});
-      await rm(partial, { force: true });
-      throw error;
+      await rm(partial, { force: true }).catch(() => {});
+      if (error instanceof DownloadError) throw error;
+      if (saving) throw notSaved(error);
+      throw new Error('Could not download the tone model. Check your internet connection.', { cause: error });
     }
   }
 }

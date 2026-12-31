@@ -99,7 +99,7 @@ function progress(label) {
 // The score is optional. It needs a model on this computer, and the user
 // approves that download on its own. Approval to read history is not enough.
 export async function prepareTone({ choice, interactive, ask = confirm, log = console.log,
-  installed = hasModel, download = downloadModel }) {
+  installed = hasModel, download = downloadModel, onFail = () => {} }) {
   if (choice === false) return false;
   if (await installed()) return true;
   log([
@@ -123,23 +123,31 @@ export async function prepareTone({ choice, interactive, ask = confirm, log = co
     await download({ onProgress: progress('Downloading the tone model') });
     return true;
   } catch (error) {
+    onFail();
     log(`${error.message} Your recap will show the verdicts without a score.`);
     return false;
   }
 }
 
-async function rateTone(scorer) {
+export async function rateTone(scorer, { load = loadClassifier, log = console.log } = {}) {
   let classifier;
   try {
-    classifier = await loadClassifier();
-    console.log('Rating your messages on this computer. A large history can take several minutes.');
+    classifier = await load();
+    log('Rating your messages on this computer. A large history can take several minutes.');
     await scorer.rate(classifier, progress('Rating messages'));
   } catch {
     // Error details could quote a message, so never print them.
-    console.log('The tone model could not finish. Your recap will show the verdicts without a score.');
+    scorer.failTone('model');
+    log('The tone model could not finish. Your recap will show the verdicts without a score.');
   } finally {
-    await classifier?.close();
+    try { await classifier?.close(); } catch {}
   }
+}
+
+export function skipWarning({ path, reason }) {
+  const parts = path.replaceAll('\\', '/').split('/');
+  const tool = parts.includes('.claude') ? 'Claude Code' : parts.includes('.codex') ? 'Codex' : parts.includes('.cursor') ? 'Cursor' : 'Agent history';
+  return reason === 'link' ? `${tool}: the history folder is a link, so it was not read.` : `${tool}: could not open a folder.`;
 }
 
 async function run() {
@@ -173,13 +181,21 @@ async function run() {
       if (!await confirm(`Read local Agent Annual history for ${year} and open a private recap? [y/N] `)) return;
     }
     if (values.tone && values['no-tone']) throw new Error('Choose --tone or --no-tone.');
+    let toneDownloadFailed = false;
+    const skipped = [];
     const tone = await prepareTone({
       choice: values.tone ? true : values['no-tone'] ? false : undefined,
       interactive: Boolean(process.stdin.isTTY && !values.yes),
+      onFail: () => { toneDownloadFailed = true; },
     });
     console.log('Reading local history. Message text stays on this device.');
     const scorer = createScorer({ keepText: tone });
-    const facts = await collect(walk(roots), { year, onMessage: scorer.onMessage });
+    if (toneDownloadFailed) scorer.failTone('download');
+    const facts = await collect(walk(roots, { onSkip: skip => skipped.push(skip) }), { year, onMessage: scorer.onMessage });
+    for (const warning of new Set(skipped.map(skipWarning))) {
+      if (!facts.warnings.includes(warning)) facts.warnings.push(warning);
+      console.log(warning);
+    }
     if (tone) await rateTone(scorer);
     payload = { report: scorer.finish(facts), diagnostics: facts.warnings };
   }
