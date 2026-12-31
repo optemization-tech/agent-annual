@@ -43,9 +43,10 @@ test('skills count calls and file reads from every tool, with first and last mon
     top: [
       { name: 'pack:tidy-notes', count: 3, inferred: 0, first: '2026-02', last: '2026-06' },
       { name: 'ship-it', count: 1, inferred: 0, first: '2026-06', last: '2026-06' },
+      { name: 'typed-only', count: 1, inferred: 0, first: '2026-06', last: '2026-06' },
       { name: 'map-maker', count: 2, inferred: 2, first: '2026-06', last: '2026-06' },
     ],
-    used: 3, installed: 3, neverUsed: 1,
+    used: 4, installed: 3, neverUsed: 1,
   });
   assert.doesNotMatch(JSON.stringify(facts), /FICTIONAL_PRIVATE|private-folder/);
 });

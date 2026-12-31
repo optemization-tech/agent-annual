@@ -1,8 +1,9 @@
 import { createClock } from './clock.mjs';
 import { createFindings } from './findings.mjs';
-import { connectorName, safeName, skillName } from './names.mjs';
+import { connectorName, safeName, skillKey, skillName } from './names.mjs';
 import { classify } from './paths.mjs';
 import { cursorTime, toolCalls } from './tools.mjs';
+import { isPlainCommand, typedName } from './typed.mjs';
 import { decompress } from './zstd.mjs';
 
 // These describe the dates found. Nothing was lost.
@@ -103,9 +104,23 @@ function normalize(row, source, kind) {
     evidence: item, blocks: item.content, variant: source === 'Codex' && role === 'user' ? 'response' : undefined };
 }
 
-// Hosts wrap the context they add in tags such as <environment_context>.
-// Typed commands and pasted text also arrive in tags, but a person sent them.
-const injected = /orca_session_id:|\borca orchestration (?:ask|check|reply|send)\b|^\s*<(?!command-|bash-|pasted_)(?:skill|[a-z]+(?:[_-][a-z]+)+)[\s>]/;
+// Hosts start the messages they add with one of these tags. A message can also
+// start with a tag that a person pasted, so the shape alone is not enough.
+// Typed commands and pasted text arrive in tags too, but a person sent them.
+const hostTag = new RegExp(`^\\s*<(?:local-command-|(?:${[
+  'skill', '(?:[a-z]+[_-])+(?:context|instructions|reminder|notification)', 'permissions instructions',
+  'turn_aborted', 'user_shell_command', 'user-prompt-submit-hook', 'hook_prompt', 'collaboration_mode', 'personality_spec',
+  'model_switch', 'realtime_conversation', 'teammate-message', 'agent-message', 'cross-session-message', 'scheduled-task',
+  'fork-boilerplate', 'ide_selection', 'ide_opened_file', 'ide_diagnostics', 'new-diagnostics', 'attached_files',
+  'open_and_recently_viewed_files', 'persisted-output', 'tool_use_error', 'realtime_delegation', 'recommended_plugins',
+  'send_user_message_question_reply',
+].join('|')})[\\s>])`, 'i');
+const hostHeading = /^\s*# AGENTS\.md/i;
+// Hosts add new tags. One snake_case tag around the whole message, with no word
+// outside it, is a block from a host and not a sentence from a person.
+const hostBlock = /^\s*<(?!pasted_)([a-z]+(?:_[a-z]+)+)(?:\s[^>]*)?>[^]*<\/\1>\s*$/;
+// Orca puts its brief anywhere in a message, so check every line for it.
+const orcaBrief = /orca_session_id:|\borca orchestration (?:ask|check|reply|send)\b|^\s*(?:You are working inside Orca|You are a dispatched worker|=== (?:TASK|CLI COMMANDS) ===)/im;
 
 // Newer Claude Code rows say who sent a turn. Trust that over the text.
 function sentByMachine(row) {
@@ -117,16 +132,28 @@ function sentByMachine(row) {
   return row.turnOrigin === 'sdk' && row.entrypoint === 'claude-desktop';
 }
 
-function authorOf(message, row, source, delegated, automated) {
+function senderOf(message, row, delegated, automated) {
   if (message.role === 'assistant') return 'agent';
   const evidence = message.evidence.author ?? row.author;
   if (delegated || evidence === 'agent') return 'agent';
-  if (automated || evidence === 'unknown' || sentByMachine(row) || (source !== 'Cursor' && injected.test(message.text)) ||
-      /^(?:\s*<(?:user_instructions|environment_context|system-reminder|local-command-|task-notification)|\s*# AGENTS\.md|\s*(?:You are working inside Orca|You are a dispatched worker|=== (?:TASK|CLI COMMANDS) ===)|\s*\/)/im.test(message.text)) {
-    return 'unknown';
-  }
-  return 'human';
+  return automated || evidence === 'unknown' || sentByMachine(row) ||
+    [hostTag, hostHeading, hostBlock, orcaBrief].some(pattern => pattern.test(message.text)) ? 'unknown' : 'human';
 }
+
+// The host can add reminders after the words of the user.
+function withoutReminders(text) {
+  let words = text.trimEnd();
+  while (words.endsWith('</system-reminder>')) {
+    const start = words.lastIndexOf('<system-reminder>');
+    if (start < 0 || !words.slice(0, start).trim()) return text;
+    words = words.slice(0, start).trimEnd();
+  }
+  return words.length < text.trimEnd().length ? words : text;
+}
+
+// Cursor wraps each prompt in a time stamp and a tag.
+const cursorText = text => /<user_query>\s*([^]*?)\s*<\/user_query>/.exec(text)?.[1] ??
+  text.replace(/^\s*<timestamp>[^<]*<\/timestamp>\s*/, '');
 
 function applyConfig(input, file, setup, source, findings) {
   const connector = value => {
@@ -188,7 +215,9 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
     const time = at instanceof Date ? at : dateOf(at);
     if (!time || !Number.isFinite(time.getTime())) return;
     const { year: calledIn, month } = clock(time);
-    if (calledIn === year) findings.call(call, { id: hash(id ?? fallback), month, session: hash(String(session)) });
+    if (calledIn !== year) {
+      if (call.kind === 'skill' && call.name) findings.confirm(call.name);
+    } else findings.call(call, { id: hash(id ?? fallback), month, session: hash(String(session)) });
   }
 
   for await (const file of historyLast(files)) {
@@ -215,6 +244,8 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
     let automated = false;
     let identified = false;
     let cursorClock;
+    let typed;
+    let unconfirmed;
     let position = 0;
     let previous;
     let config = '';
@@ -279,28 +310,38 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         if (source === 'Cursor') cursorClock = cursorTime(row) ?? cursorClock;
         if (kind !== 'history') {
           for (const call of toolCalls(row, source)) {
-            record(call, source === 'Cursor' ? cursorClock : row.timestamp ?? row.message?.timestamp,
+            // The user typed this skill in the same turn, so it is one use.
+            const repeats = typed && call.kind === 'skill' && call.name && skillKey(call.name) === typed;
+            record({ ...call, repeats }, source === 'Cursor' ? cursorClock : row.timestamp ?? row.message?.timestamp,
               thread ?? row.sessionId ?? row.session_id ?? session, `${file.path}:${position}:${call.position}`);
           }
         }
         if (kind === 'delegated') continue;
 
+        // The host loads a skill in the row right after the command. That shows
+        // that the command is a skill, also when its folder was not read.
+        if (row.isMeta && unconfirmed && /^\s*Base directory for this skill:/.test(textOf(row.message?.content))) {
+          findings.confirm(unconfirmed);
+        }
         const message = normalize(row, source, kind);
         if (!message) continue;
         if (row.origin?.kind === 'human' && typeof message.text === 'string') {
           // The host can put a reminder in front of a message a person typed.
-          const typed = message.text.replace(/^(?:\s*<system-reminder>[^]*?<\/system-reminder>)+/, '');
-          if (typed.trim()) message.text = typed;
+          const words = message.text.replace(/^(?:\s*<system-reminder>[^]*?<\/system-reminder>)+/, '');
+          if (words.trim()) message.text = words;
         }
-        const command = message.role === 'user' &&
-          /^\s*<command-(?:name|message)>[^]*?<command-name>\/?([^<]+)<\/command-name>|^\s*<command-name>\/?([^<]+)</.exec(message.text);
-        if (command) record({ kind: 'typed', name: skillName(command[1] ?? command[2]) }, message.at, session, `${file.path}:${position}`);
+        if (source === 'Claude Code' && message.role === 'user' && typeof message.text === 'string') message.text = withoutReminders(message.text);
+        if (source === 'Cursor' && message.role === 'user' && typeof message.text === 'string') message.text = cursorText(message.text);
+        if (message.role === 'assistant') unconfirmed = undefined;
         const hasText = typeof message.text === 'string' && message.text.trim();
         if (!hasText) continue;
-        const time = dateOf(message.at);
-        const ambiguousCursorDate = source === 'Cursor' && typeof message.at === 'string' &&
-          !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(message.at);
-        if (!time || !Number.isFinite(time.getTime()) || ambiguousCursorDate) {
+        const startsTurn = message.role === 'user' && !/^\s*<local-command-/.test(message.text);
+        if (startsTurn) typed = unconfirmed = undefined;
+        // Cursor stamps the start of a turn to the minute. Replies share it.
+        const dated = source !== 'Cursor' || typeof message.at !== 'string' || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(message.at);
+        const ownTime = dated ? dateOf(message.at) : undefined;
+        const time = ownTime ?? (source !== 'Cursor' ? undefined : message.role === 'user' ? cursorTime(row) : cursorClock);
+        if (!time || !Number.isFinite(time.getTime())) {
           warnings.add(source === 'Cursor'
             ? cursorMissingDates
             : `${source}: skipped messages without valid dates.`);
@@ -309,7 +350,10 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         const sessionId = message.session ?? (kind === 'history' ? undefined : session);
         const sessionKey = hash(String(sessionId));
         const second = Math.floor(time / 1000);
-        const author = authorOf(message, row, source, delegated, automated);
+        // Two short replies can share a minute, so a stamp needs the row too.
+        const moment = ownTime ? second : `${second}:${position}`;
+        const sender = senderOf(message, row, delegated, automated);
+        const author = sender === 'human' && isPlainCommand(message.text) ? 'unknown' : sender;
         if (kind === 'history') {
           // The two copies can differ in time and in text, such as a paste, so
           // match them by session. Old rows have no session, only a time.
@@ -318,6 +362,12 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         } else if (message.role === 'user') {
           transcribed.add(`${source}:${sessionKey}`);
           if (author === 'human') typedAt.add(`${source}:${second}`);
+        }
+        const command = message.role === 'user' && skillName(typedName(message.text));
+        if (command) {
+          unconfirmed = command;
+          if (sender === 'human') typed = skillKey(command);
+          record({ kind: 'typed', name: command, chosen: sender === 'human', id: `typed:${source}:${moment}:${skillKey(command)}` }, time, session);
         }
         const local = clock(time);
         if (local.year !== year) continue;
@@ -331,7 +381,7 @@ export async function collect(files, { year, timeZone, onMessage = () => {} }) {
         if (message.variant) previous = { variant: message.variant, fingerprint, time };
         // A fork or a resumed copy repeats rows with the same time and text, but
         // it can give them new ids and a new session.
-        const contentKey = `${source}:${message.role}:${second}:${fingerprint}`;
+        const contentKey = `${source}:${message.role}:${moment}:${fingerprint}`;
         const idKey = message.id && `${source}:id:${hash(String(message.id))}`;
         const duplicate = seen.has(contentKey) || (idKey && seen.has(idKey));
         seen.add(contentKey);

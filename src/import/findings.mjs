@@ -17,7 +17,8 @@ export function createFindings() {
   const connectors = new Map();
   const scoped = new Map();
   const identified = new Map();
-  const typed = new Set();
+  const typed = [];
+  const confirmed = new Set();
   const toolsets = new Map();
   const subagents = new Map();
   const sessions = new Map();
@@ -36,21 +37,42 @@ export function createFindings() {
     add(connectors.get(key), name, count);
   }
 
+  function use(name, month, inferred = false) {
+    // One skill can appear as pdf and as pack:pdf. Show its most used spelling.
+    const skill = skillKey(name);
+    const entry = skills.get(skill) ?? { spellings: new Map(), count: 0, inferred: 0, first: month, last: month };
+    entry.count++;
+    add(entry.spellings, name);
+    entry.inferred += Number(Boolean(inferred));
+    // An agent can read a skill file on its own. Once the skill has a real
+    // call, only calls set its first and last month.
+    const firstCall = !inferred && entry.count === entry.inferred + 1;
+    if (firstCall) entry.first = entry.last = month;
+    else if (!inferred || entry.count === entry.inferred) {
+      if (month < entry.first) entry.first = month;
+      if (month > entry.last) entry.last = month;
+    }
+    skills.set(skill, entry);
+  }
+
   return {
+    // A skill that the setup or the history shows. A typed name needs this.
+    confirm: name => confirmed.add(skillKey(name)),
     installed: name => installed.add(skillKey(name)),
     configured: name => configured.set(connectorKey(name), name),
     hook: event => { if (/^[A-Za-z]{1,40}$/.test(event)) add(events, event); },
-    call({ kind, name, path, inferred, server, tool, scoped: project }, { id, month, session }) {
-      if (kind === 'typed') {
-        if (name) typed.add(skillKey(name));
-        return;
-      }
+    call({ kind, name, path, inferred, server, tool, scoped: project, chosen, repeats }, { id, month, session }) {
       // A copied session repeats its calls with the same ids. A file read can
       // also repeat within a session, so count that skill once there.
       const keys = kind === 'skill' && inferred ? [id, `read:${session}:${name}`] : [id];
       const repeated = keys.some(key => seen.has(key));
       for (const key of keys) seen.add(key);
       if (repeated) return;
+      if (kind === 'typed') {
+        typed.push({ name, month, chosen });
+        return;
+      }
+      if (repeats) return;
       calls++;
       if (kind === 'rule') return add(ruleMonths, month);
       if (kind === 'memory') {
@@ -83,22 +105,7 @@ export function createFindings() {
         } else unnamed++;
         return;
       }
-      if (!name) return;
-      // One skill can appear as pdf and as pack:pdf. Show its most used spelling.
-      const skill = skillKey(name);
-      const entry = skills.get(skill) ?? { spellings: new Map(), count: 0, inferred: 0, first: month, last: month };
-      entry.count++;
-      add(entry.spellings, name);
-      entry.inferred += Number(Boolean(inferred));
-      // An agent can read a skill file on its own. Once the skill has a real
-      // call, only calls set its first and last month.
-      const firstCall = !inferred && entry.count === entry.inferred + 1;
-      if (firstCall) entry.first = entry.last = month;
-      else if (!inferred || entry.count === entry.inferred) {
-        if (month < entry.first) entry.first = month;
-        if (month > entry.last) entry.last = month;
-      }
-      skills.set(skill, entry);
+      if (name) use(name, month, inferred);
     },
     finish({ hooksRead, connectorsRead, counts }) {
       const mostUsed = names => [...names].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))[0][0];
@@ -121,7 +128,13 @@ export function createFindings() {
         if (!key) unnamed += count;
         else connector(configured.get(key) ?? spelling(key), count);
       }
-      const used = new Set([...skills.keys(), ...typed]);
+      const isSkill = new Set([...installed, ...confirmed, ...skills.keys()]);
+      for (const { name, month, chosen } of typed) {
+        if (!chosen || !isSkill.has(skillKey(name))) continue;
+        use(name, month);
+        calls++;
+      }
+      const used = new Set([...skills.keys(), ...typed.map(({ name }) => skillKey(name))]);
       const active = [...connectors].map(([key, spellings]) => ({
         name: spelling(key),
         calls: [...spellings.values()].reduce((sum, count) => sum + count, 0),
